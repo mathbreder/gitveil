@@ -28,8 +28,29 @@ export type EntryNode = {
 export type MessageNode = {
   readonly kind: 'message';
   readonly text: string;
-  readonly tone: 'error' | 'info';
+  readonly tone: 'error' | 'info' | 'warning';
 };
+
+export type SwitchWarning = {
+  readonly branch: string;
+  readonly paths: readonly string[];
+};
+
+export const switchWarningsFor = (
+  snapshot: RepositorySnapshot,
+  mechanism: FilterMechanism,
+): SwitchWarning[] =>
+  snapshot.switchBlockers.flatMap(({ branch, paths }): SwitchWarning[] => {
+    const own = paths.filter((path) =>
+      snapshot.entries.some(
+        (item) =>
+          item.entry.mechanism === mechanism
+          && item.entry.target.kind === 'file'
+          && item.entry.target.path === path,
+      ));
+
+    return own.length > 0 ? [ { branch, paths: own } ] : [];
+  });
 
 export type TreeNode = EntryNode | ExternalNode | MessageNode | RepositoryNode;
 

@@ -5,6 +5,7 @@
   "No Git repository was found in this workspace.": "No Git repository was found in this workspace.",
   "GitVeil is disabled (setting gitveil.enabled).": "GitVeil is disabled (setting gitveil.enabled).",
   "No items in this mechanism.": "No items in this mechanism.",
+  "Switching to {0} would be blocked by local changes in: {1}.": "Switching to {0} would be blocked by local changes in: {1}.",
   "Could not read {0}: {1}": "Could not read {0}: {1}",
   "Applied in Git but not managed by GitVeil": "Applied in Git but not managed by GitVeil",
   "Active": "Active",

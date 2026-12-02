@@ -13,6 +13,7 @@ import {
   buildMechanismChildren,
   type MessageNode,
   type RepositoryNode,
+  switchWarningsFor,
   type TreeNode,
 } from './tree-model';
 
@@ -24,6 +25,7 @@ export type FiltersTreeDependencies = {
   readonly noRepositoriesText: () => string;
   readonly disabledText: () => string;
   readonly noItemsText: () => string;
+  readonly switchBlockedText: (branch: string, paths: string) => string;
   readonly readFailedText: (root: string, detail: string) => string;
 };
 
@@ -115,15 +117,21 @@ export class FiltersTreeProvider {
   }
 
   public mechanismChildren(node: RepositoryNode, mechanism: FilterMechanism): TreeNode[] {
+    const warnings: TreeNode[] = switchWarningsFor(node.snapshot, mechanism).map((warning) => ({
+      kind: 'message',
+      text: this.deps.switchBlockedText(warning.branch, warning.paths.join(', ')),
+      tone: 'warning',
+    }));
     const children = buildMechanismChildren(
       node,
       mechanism,
       this.deps.settings().showExternalFlags,
     );
+    if (children.length === 0 && warnings.length === 0) {
+      return [ { kind: 'message', text: this.deps.noItemsText(), tone: 'info' } ];
+    }
 
-    return children.length > 0
-      ? children
-      : [ { kind: 'message', text: this.deps.noItemsText(), tone: 'info' } ];
+    return [ ...warnings, ...children ];
   }
 
   private async buildRepositoryNode(context: RepositoryContext): Promise<RepositoryNode> {

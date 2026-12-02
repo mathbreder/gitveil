@@ -215,4 +215,92 @@ export class GitInspection implements GitInspectionPort {
 
     return parseWorktreeRoots(output.stdout).map(toCanonical);
   }
+
+  public async readSwitchBlockers(
+    root: string,
+    paths: readonly RelativePath[],
+  ): Promise<ReadonlyMap<string, readonly RelativePath[]>> {
+    const blockers = new Map<string, readonly RelativePath[]>();
+    if (paths.length === 0 || !(await this.hasHead(root))) {
+      return blockers;
+    }
+    const head = await this.readTreeBlobs(root, 'HEAD', paths);
+    const changed: RelativePath[] = [];
+    for (const path of paths) {
+      if ((await this.workingBlob(root, path)) !== head.get(path)) {
+        changed.push(path);
+      }
+    }
+    if (changed.length === 0) {
+      return blockers;
+    }
+    const current = await this.currentBranch(root);
+    for (const branch of await this.listLocalBranches(root)) {
+      if (branch === current) {
+        continue;
+      }
+      const target = await this.readTreeBlobs(root, branch, changed);
+      const blocked = changed.filter((path) => target.get(path) !== head.get(path));
+      if (blocked.length > 0) {
+        blockers.set(branch, blocked);
+      }
+    }
+
+    return blockers;
+  }
+
+  private async hasHead(root: string): Promise<boolean> {
+    const output = await this.runner.run(
+      root,
+      [ 'rev-parse', '--verify', '--quiet', 'HEAD' ],
+      { okExitCodes: [ 0, 1 ] },
+    );
+
+    return output.exitCode === 0;
+  }
+
+  private async currentBranch(root: string): Promise<string | undefined> {
+    const output = await this.runner.run(
+      root,
+      [ 'symbolic-ref', '--quiet', '--short', 'HEAD' ],
+      { okExitCodes: [ 0, 1 ] },
+    );
+    const name = output.stdout.trim();
+
+    return output.exitCode === 0 && name !== '' ? name : undefined;
+  }
+
+  private async workingBlob(root: string, path: RelativePath): Promise<string | undefined> {
+    if (!(await pathExists(join(root, ...path.split('/'))))) {
+      return undefined;
+    }
+    const output = await this.runner.run(root, [ 'hash-object', '--', path ]);
+
+    return output.stdout.trim();
+  }
+
+  private async readTreeBlobs(
+    root: string,
+    ref: string,
+    paths: readonly RelativePath[],
+  ): Promise<Map<string, string>> {
+    const blobs = new Map<string, string>();
+    for (const group of chunk(paths, PATH_CHUNK_SIZE)) {
+      const output = await this.runner.run(root, [
+        'ls-tree',
+        '-z',
+        ref,
+        '--',
+        ...group.map(literalPathspec),
+      ]);
+      for (const record of splitNul(output.stdout)) {
+        const match = /^\d+ blob ([0-9a-f]+)\t(.+)$/s.exec(record);
+        if (match !== null) {
+          blobs.set(match[2] ?? '', match[1] ?? '');
+        }
+      }
+    }
+
+    return blobs;
+  }
 }

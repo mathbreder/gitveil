@@ -112,5 +112,6 @@
   "No items in this mechanism.": "Nenhum item neste mecanismo.",
   "Local ignore rules in .git/info/exclude, like a .gitignore that stays on this machine. They do not affect files already tracked by Git.": "Regras locais de ignorar em .git/info/exclude, como um .gitignore que fica só nesta máquina. Elas não afetam arquivos já rastreados pelo Git.",
   "Git ignores local changes to tracked files. Use it for local settings you never commit. If the same file changes upstream, pull or checkout can fail.": "O Git ignora alterações locais em arquivos rastreados. Use para configurações locais que você nunca commita. Se o mesmo arquivo mudar no remoto, pull ou checkout podem falhar.",
-  "Optimization hint for Git only. It is not protection: pull or checkout may overwrite the file without warning.": "Apenas uma dica de otimização para o Git. Não é proteção: pull ou checkout podem sobrescrever o arquivo sem aviso."
+  "Optimization hint for Git only. It is not protection: pull or checkout may overwrite the file without warning.": "Apenas uma dica de otimização para o Git. Não é proteção: pull ou checkout podem sobrescrever o arquivo sem aviso.",
+  "Switching to {0} would be blocked by local changes in: {1}.": "Trocar para {0} seria bloqueado por alterações locais em: {1}."
 }

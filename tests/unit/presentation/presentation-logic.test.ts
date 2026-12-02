@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { type InspectedEntry, type RepositorySnapshot } from '../../../src/application/usecases/inspect-repository';
 import { type FilterEntry, type FilterMechanism, type FilterStatus } from '../../../src/domain/filter-entry';
 import { createFileTarget, type FilterTarget } from '../../../src/domain/filter-target';
+import { type RelativePath } from '../../../src/domain/relative-path';
 import { findOwningRepository, relativeInsideRoot } from '../../../src/presentation/shared/repository-matching';
 import { resolveFsPaths } from '../../../src/presentation/shared/target-resolver';
 import {
   buildMechanismChildren,
   countProblems,
   type RepositoryNode,
+  switchWarningsFor,
 } from '../../../src/presentation/tree/tree-model';
 
 const fileTarget = (path: string): FilterTarget => {
@@ -90,6 +92,7 @@ describe('tree model grouping', () => {
       { path: 'y.txt', skipWorktree: false, assumeUnchanged: true },
     ],
     externalExcludeLines: [ 'local.log' ],
+    switchBlockers: [ { branch: 'alvo', paths: [ 'y.txt' as RelativePath ] } ],
   };
   const node: RepositoryNode = { kind: 'repository', context: snapshot.context, snapshot };
 
@@ -103,6 +106,12 @@ describe('tree model grouping', () => {
       return child.kind === 'external' ? child.label : child.kind;
     });
     expect(labels).toEqual([ '2', 'x.txt' ]);
+  });
+
+  it('shows a switch warning only under the mechanism that owns the blocked file', () => {
+    expect(switchWarningsFor(snapshot, 'assume-unchanged')).toEqual([]);
+    expect(switchWarningsFor(snapshot, 'skip-worktree')).toEqual([]);
+    expect(switchWarningsFor({ ...snapshot, switchBlockers: [ { branch: 'alvo', paths: [ 'b.txt' as RelativePath ] } ] }, 'skip-worktree')).toEqual([ { branch: 'alvo', paths: [ 'b.txt' ] } ]);
   });
 
   it('hides external lines when the setting is off, and counts items needing attention', () => {

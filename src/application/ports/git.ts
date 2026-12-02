@@ -30,6 +30,10 @@ export type GitInspectionPort = {
   readInProgressOperations(location: RepositoryLocation): Promise<readonly InProgressOperation[]>;
   listLocalBranches(root: string): Promise<readonly string[]>;
   listWorktreeRoots(root: string): Promise<readonly string[]>;
+  readSwitchBlockers(
+    root: string,
+    paths: readonly RelativePath[],
+  ): Promise<ReadonlyMap<string, readonly RelativePath[]>>;
 };
 
 export type GitMutationPort = {

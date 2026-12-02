@@ -63,6 +63,12 @@ export const activate = (context: vscode.ExtensionContext): void => {
     noRepositoriesText: () => vscode.l10n.t('No Git repository was found in this workspace.'),
     disabledText: () => vscode.l10n.t('GitVeil is disabled (setting gitveil.enabled).'),
     noItemsText: () => vscode.l10n.t('No items in this mechanism.'),
+    switchBlockedText: (branch, paths) =>
+      vscode.l10n.t(
+        'Switching to {0} would be blocked by local changes in: {1}.',
+        branch,
+        paths,
+      ),
     readFailedText: (root, detail) => vscode.l10n.t('Could not read {0}: {1}', root, detail),
   });
   for (const mechanism of FILTER_MECHANISMS) {

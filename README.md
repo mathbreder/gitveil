@@ -78,6 +78,8 @@ O ícone **GitVeil** abre o container com três views, uma por mecanismo (**Excl
 | Erro (vermelho) | A última tentativa de aplicação falhou. O motivo aparece no tooltip. |
 | Externo (tomada, roxo) | Flag ou linha de exclude criada fora do GitVeil. É apenas informativo e nunca é removido pela extensão. |
 
+Quando um arquivo gerenciado tem alteração local que o Git não consegue levar para outra branch, a view mostra um aviso sob o repositório: *Switching to X would be blocked by local changes in: Y*. O aviso é calculado a partir do estado do Git e não intercepta nada. Ele é atualizado ao focar a janela, ao mudar `.git/index` ou `.git/info/exclude` (o que inclui a maioria das trocas de branch) e ao clicar em **Atualizar**. Uma edição de conteúdo sem mudança no index só aparece após uma dessas ações.
+
 Na barra da view: **Atualizar**, **Adicionar arquivos**, **Adicionar padrão de exclusão**. Nos repositórios: ativar/suspender todos os filtros, Pull protegido, Checkout protegido, Trocar branch protegido e recuperar operação interrompida. Nos itens: ativar/suspender, abrir arquivo, mostrar no Explorer, trocar mecanismo e remover.
 
 ### Menus de contexto
@@ -183,6 +185,7 @@ As preferências de interface são globais, mas o **estado de cada repositório*
 
 Esta seção é importante. Leia antes de confiar no GitVeil como fluxo principal.
 
+0. **Um checkout feito fora da GitVeil não é protegido.** O aviso da view ajuda a antecipar o bloqueio, mas não impede a troca. A proteção de checkouts externos (um adaptador via `git.path`) está planejada na issue [#1](https://github.com/mathbreder/gitveil/issues/1), com uma configuração para ligar ou desligar.
 1. **Não há API pública para interceptar Pull, Checkout ou Switch do Git nativo.** A extensão **não** usa monkey patching nem sobrescreve comandos internos. Por isso, operações feitas pelo botão nativo de Pull, pelo terminal, por outra extensão ou pela própria UI do Git **não passam pela proteção**. Para ter proteção, use os comandos **GitVeil: Pull/Checkout/Trocar branch protegido**.
 2. **Itens nos menus do Git (Source Control) são limitados.** O menu de recurso do SCM é usado para os comandos do submenu, mas a extensão não consegue adicionar entradas dentro do menu Git nativo.
 3. **Os menus de contexto não filtram por item.** A API do VS Code não permite `when` dinâmico por arquivo em `explorer/context`, `editor/context` e `scm/resourceState/context`. Por isso, **Remove from Local Filters** e **Change Filter Type** aparecem sempre. Quando o arquivo não está cadastrado, o comando informa isso. Os comandos de adicionar também informam quando o mecanismo não é válido (por exemplo, Skip Worktree em arquivo não rastreado).

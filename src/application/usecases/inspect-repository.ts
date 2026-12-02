@@ -27,12 +27,18 @@ export type ExternalFlag = {
   readonly assumeUnchanged: boolean;
 };
 
+export type SwitchBlocker = {
+  readonly branch: string;
+  readonly paths: readonly RelativePath[];
+};
+
 export type RepositorySnapshot = {
   readonly context: RepositoryContext;
   readonly enabled: boolean;
   readonly entries: readonly InspectedEntry[];
   readonly externalFlags: readonly ExternalFlag[];
   readonly externalExcludeLines: readonly string[];
+  readonly switchBlockers: readonly SwitchBlocker[];
 };
 
 export class InspectRepositoryUseCase {
@@ -84,6 +90,14 @@ export class InspectRepositoryUseCase {
       });
     }
 
+    const filePaths = [
+      ...new Set(
+        state.entries.flatMap((entry): RelativePath[] =>
+          entry.target.kind === 'file' ? [ entry.target.path ] : []),
+      ),
+    ];
+    const blockers = await this.inspection.readSwitchBlockers(context.root, filePaths);
+
     return {
       context,
       enabled: state.enabled,
@@ -92,6 +106,7 @@ export class InspectRepositoryUseCase {
       externalExcludeLines: readExternalLines(excludeContent).filter(
         (line) => !managedExcludeLines.has(line),
       ),
+      switchBlockers: [ ...blockers ].map(([ branch, paths ]) => ({ branch, paths })),
     };
   }
 }

@@ -123,9 +123,15 @@ const externalItem = (node: ExternalNode): vscode.TreeItem => {
   return item;
 };
 
+const MESSAGE_ICONS: Readonly<Record<MessageNode['tone'], string>> = {
+  error: 'error',
+  info: 'info',
+  warning: 'warning',
+};
+
 const messageItem = (node: MessageNode): vscode.TreeItem => {
   const item = new vscode.TreeItem(node.text, vscode.TreeItemCollapsibleState.None);
-  item.iconPath = new vscode.ThemeIcon(node.tone === 'error' ? 'error' : 'info');
+  item.iconPath = new vscode.ThemeIcon(MESSAGE_ICONS[node.tone]);
   item.contextValue = 'gitveil.message';
 
   return item;
