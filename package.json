@@ -1,0 +1,448 @@
+{
+  "name": "gitveil",
+  "displayName": "GitVeil",
+  "description": "Manage local Git filters (info/exclude, skip-worktree and assume-unchanged) from a sidebar, with protected Pull and Checkout operations.",
+  "version": "0.1.0",
+  "publisher": "mathbreder",
+  "private": true,
+  "main": "./out/extension.js",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "git",
+    "exclude",
+    "skip-worktree",
+    "assume-unchanged",
+    "local changes"
+  ],
+  "l10n": "./l10n",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "%gitveil.untrustedWorkspaces%"
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "gitveil",
+          "title": "%gitveil.viewContainer.title%",
+          "icon": "media/gitveil.svg"
+        }
+      ]
+    },
+    "views": {
+      "gitveil": [
+        {
+          "id": "gitveil.exclude",
+          "name": "%gitveil.view.exclude%"
+        },
+        {
+          "id": "gitveil.skipWorktree",
+          "name": "%gitveil.view.skipWorktree%"
+        },
+        {
+          "id": "gitveil.assumeUnchanged",
+          "name": "%gitveil.view.assumeUnchanged%"
+        }
+      ]
+    },
+    "submenus": [
+      {
+        "id": "gitveil.filtersMenu",
+        "label": "%gitveil.menu.submenu%",
+        "icon": "$(eye-closed)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "gitveil.refresh",
+        "title": "%gitveil.command.refresh%",
+        "icon": "$(refresh)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.addFiles",
+        "title": "%gitveil.command.addFiles%",
+        "icon": "$(add)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.addExcludePattern",
+        "title": "%gitveil.command.addExcludePattern%",
+        "icon": "$(filter)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.addToExclude",
+        "title": "%gitveil.command.addToExclude%",
+        "icon": "$(file-symlink-file)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.addToSkipWorktree",
+        "title": "%gitveil.command.addToSkipWorktree%",
+        "icon": "$(eye-closed)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.addToAssumeUnchanged",
+        "title": "%gitveil.command.addToAssumeUnchanged%",
+        "icon": "$(lock)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.removeFilter",
+        "title": "%gitveil.command.removeFilter%",
+        "icon": "$(trash)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.changeFilterType",
+        "title": "%gitveil.command.changeFilterType%",
+        "icon": "$(arrow-swap)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.showFilterStatus",
+        "title": "%gitveil.command.showFilterStatus%",
+        "icon": "$(info)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.enableRepositoryFilters",
+        "title": "%gitveil.command.enableRepositoryFilters%",
+        "icon": "$(debug-start)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.disableRepositoryFilters",
+        "title": "%gitveil.command.disableRepositoryFilters%",
+        "icon": "$(debug-pause)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.toggleItem",
+        "title": "%gitveil.command.toggleItem%",
+        "icon": "$(debug-pause)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.openFile",
+        "title": "%gitveil.command.openFile%",
+        "icon": "$(go-to-file)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.revealInExplorer",
+        "title": "%gitveil.command.revealInExplorer%",
+        "icon": "$(folder-opened)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.protectedPull",
+        "title": "%gitveil.command.protectedPull%",
+        "icon": "$(cloud-download)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.protectedCheckout",
+        "title": "%gitveil.command.protectedCheckout%",
+        "icon": "$(git-commit)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.protectedSwitchBranch",
+        "title": "%gitveil.command.protectedSwitchBranch%",
+        "icon": "$(git-branch)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.recoverTransaction",
+        "title": "%gitveil.command.recoverTransaction%",
+        "icon": "$(history)",
+        "category": "GitVeil"
+      }
+    ],
+    "menus": {
+      "gitveil.filtersMenu": [
+        {
+          "command": "gitveil.addToExclude",
+          "group": "1_add@1"
+        },
+        {
+          "command": "gitveil.addToSkipWorktree",
+          "group": "1_add@2"
+        },
+        {
+          "command": "gitveil.addToAssumeUnchanged",
+          "group": "1_add@3"
+        },
+        {
+          "command": "gitveil.removeFilter",
+          "group": "2_manage@1"
+        },
+        {
+          "command": "gitveil.changeFilterType",
+          "group": "2_manage@2"
+        },
+        {
+          "command": "gitveil.showFilterStatus",
+          "group": "3_info@1"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "submenu": "gitveil.filtersMenu",
+          "group": "9_gitveil@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "submenu": "gitveil.filtersMenu",
+          "group": "9_gitveil@1"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "gitveil.filtersMenu",
+          "group": "9_gitveil@1"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "submenu": "gitveil.filtersMenu",
+          "group": "9_gitveil@1"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "gitveil.refresh",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gitveil.addFiles",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/",
+          "group": "navigation@2"
+        },
+        {
+          "command": "gitveil.addExcludePattern",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/",
+          "group": "navigation@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "gitveil.enableRepositoryFilters",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem == gitveil.repository.suspended",
+          "group": "inline@1"
+        },
+        {
+          "command": "gitveil.disableRepositoryFilters",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem == gitveil.repository.enabled",
+          "group": "inline@1"
+        },
+        {
+          "command": "gitveil.protectedPull",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.repository/",
+          "group": "1_protected@1"
+        },
+        {
+          "command": "gitveil.protectedCheckout",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.repository/",
+          "group": "1_protected@2"
+        },
+        {
+          "command": "gitveil.protectedSwitchBranch",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.repository/",
+          "group": "1_protected@3"
+        },
+        {
+          "command": "gitveil.recoverTransaction",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.repository/",
+          "group": "2_recover@1"
+        },
+        {
+          "command": "gitveil.toggleItem",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
+          "group": "inline@1"
+        },
+        {
+          "command": "gitveil.openFile",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
+          "group": "inline@2"
+        },
+        {
+          "command": "gitveil.removeFilter",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
+          "group": "inline@3"
+        },
+        {
+          "command": "gitveil.changeFilterType",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
+          "group": "1_manage@1"
+        },
+        {
+          "command": "gitveil.openFile",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
+          "group": "2_open@1"
+        },
+        {
+          "command": "gitveil.revealInExplorer",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
+          "group": "2_open@2"
+        },
+        {
+          "command": "gitveil.removeFilter",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
+          "group": "3_remove@1"
+        },
+        {
+          "command": "gitveil.showFilterStatus",
+          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
+          "group": "4_info@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "gitveil.toggleItem",
+          "when": "false"
+        },
+        {
+          "command": "gitveil.openFile",
+          "when": "false"
+        },
+        {
+          "command": "gitveil.revealInExplorer",
+          "when": "false"
+        },
+        {
+          "command": "gitveil.removeFilter",
+          "when": "false"
+        },
+        {
+          "command": "gitveil.changeFilterType",
+          "when": "false"
+        },
+        {
+          "command": "gitveil.addToExclude",
+          "when": "false"
+        },
+        {
+          "command": "gitveil.addToSkipWorktree",
+          "when": "false"
+        },
+        {
+          "command": "gitveil.addToAssumeUnchanged",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "GitVeil",
+      "properties": {
+        "gitveil.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%gitveil.config.enabled%"
+        },
+        "gitveil.confirmProtectedOperations": {
+          "type": "boolean",
+          "default": true,
+          "description": "%gitveil.config.confirmProtectedOperations%"
+        },
+        "gitveil.autoRefresh": {
+          "type": "boolean",
+          "default": true,
+          "description": "%gitveil.config.autoRefresh%"
+        },
+        "gitveil.showNotifications": {
+          "type": "boolean",
+          "default": true,
+          "description": "%gitveil.config.showNotifications%"
+        },
+        "gitveil.defaultFilterType": {
+          "type": "string",
+          "enum": [
+            "exclude",
+            "skip-worktree",
+            "assume-unchanged"
+          ],
+          "enumDescriptions": [
+            "%gitveil.config.defaultFilterType.exclude%",
+            "%gitveil.config.defaultFilterType.skipWorktree%",
+            "%gitveil.config.defaultFilterType.assumeUnchanged%"
+          ],
+          "default": "exclude",
+          "description": "%gitveil.config.defaultFilterType%"
+        },
+        "gitveil.restoreFiltersAfterOperation": {
+          "type": "boolean",
+          "default": true,
+          "description": "%gitveil.config.restoreFiltersAfterOperation%"
+        },
+        "gitveil.showExternalFlags": {
+          "type": "boolean",
+          "default": true,
+          "description": "%gitveil.config.showExternalFlags%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "l10n:extract": "vscode-l10n-dev export --outDir l10n \"src/**/*.ts\"",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build",
+    "package": "pnpm run build && vsce package --no-dependencies --skip-license --allow-missing-repository --out gitveil.vsix"
+  },
+  "packageManager": "pnpm@10.28.0",
+  "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
+    "@eslint/js": "^9.39.5",
+    "@mathbreder/eslint-config": "0.1.2",
+    "@next/eslint-plugin-next": "^16.4.6",
+    "@stylistic/eslint-plugin": "^5.10.0",
+    "@swc/core": "^1.16.22",
+    "@types/node": "^22.20.5",
+    "@types/vscode": "^1.95.0",
+    "@typescript-eslint/eslint-plugin": "^8.72.2",
+    "@typescript-eslint/parser": "^8.72.2",
+    "@vitest/coverage-v8": "^5.1.0",
+    "@vscode/l10n": "^0.0.18",
+    "@vscode/l10n-dev": "^0.0.35",
+    "@vscode/vsce": "^4.1.1",
+    "eslint": "9.39.5",
+    "eslint-config-next": "^16.4.6",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-import-resolver-typescript": "^4.4.5",
+    "eslint-plugin-import": "^2.32.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-n": "^18.5.0",
+    "eslint-plugin-perfectionist": "^5.13.0",
+    "eslint-plugin-prettier": "5.5.5",
+    "eslint-plugin-promise": "^7.3.0",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.7",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "prettier-plugin-tailwindcss": "^0.8.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1",
+    "vitest": "^5.1.0"
+  }
+}
