@@ -13,6 +13,7 @@ import {
   buildMechanismChildren,
   type MessageNode,
   type RepositoryNode,
+  switchBlockerKeys,
   switchWarningsFor,
   type TreeNode,
 } from './tree-model';
@@ -26,6 +27,7 @@ export type FiltersTreeDependencies = {
   readonly disabledText: () => string;
   readonly noItemsText: () => string;
   readonly switchBlockedText: (branch: string, paths: string) => string;
+  readonly notifySwitchBlocked: (message: string) => void;
   readonly readFailedText: (root: string, detail: string) => string;
 };
 
@@ -61,6 +63,7 @@ export class FiltersTreeProvider {
   private repositories: RepositoryNode[] = [];
   private messages: MessageNode[] = [];
   private loaded = false;
+  private knownBlockers = new Set<string>();
 
   constructor(private readonly deps: FiltersTreeDependencies) {
     this.onDidChangeTreeData = this.emitter.event;
@@ -88,6 +91,7 @@ export class FiltersTreeProvider {
         });
       }
     }
+    this.announceNewBlockers(nodes);
     this.repositories = nodes;
     this.messages = messages;
     this.loaded = true;
@@ -132,6 +136,23 @@ export class FiltersTreeProvider {
     }
 
     return [ ...warnings, ...children ];
+  }
+
+  private announceNewBlockers(nodes: readonly RepositoryNode[]): void {
+    const current = new Set<string>();
+    for (const node of nodes) {
+      const keys = switchBlockerKeys(node.snapshot);
+      for (const [ index, blocker ] of node.snapshot.switchBlockers.entries()) {
+        const key = keys[index] ?? '';
+        current.add(key);
+        if (!this.knownBlockers.has(key)) {
+          this.deps.notifySwitchBlocked(
+            this.deps.switchBlockedText(blocker.branch, blocker.paths.join(', ')),
+          );
+        }
+      }
+    }
+    this.knownBlockers = current;
   }
 
   private async buildRepositoryNode(context: RepositoryContext): Promise<RepositoryNode> {

@@ -36,6 +36,10 @@ export type SwitchWarning = {
   readonly paths: readonly string[];
 };
 
+export const switchBlockerKeys = (snapshot: RepositorySnapshot): string[] =>
+  snapshot.switchBlockers.map(({ branch, paths }) =>
+    JSON.stringify([ snapshot.context.root, branch, paths ]));
+
 export const switchWarningsFor = (
   snapshot: RepositorySnapshot,
   mechanism: FilterMechanism,

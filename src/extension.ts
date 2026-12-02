@@ -69,6 +69,11 @@ export const activate = (context: vscode.ExtensionContext): void => {
         branch,
         paths,
       ),
+    notifySwitchBlocked: (message) => {
+      if (readSettings().showNotifications) {
+        void vscode.window.showWarningMessage(message);
+      }
+    },
     readFailedText: (root, detail) => vscode.l10n.t('Could not read {0}: {1}', root, detail),
   });
   for (const mechanism of FILTER_MECHANISMS) {

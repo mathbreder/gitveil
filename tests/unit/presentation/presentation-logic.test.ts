@@ -10,6 +10,7 @@ import {
   buildMechanismChildren,
   countProblems,
   type RepositoryNode,
+  switchBlockerKeys,
   switchWarningsFor,
 } from '../../../src/presentation/tree/tree-model';
 
@@ -112,6 +113,12 @@ describe('tree model grouping', () => {
     expect(switchWarningsFor(snapshot, 'assume-unchanged')).toEqual([]);
     expect(switchWarningsFor(snapshot, 'skip-worktree')).toEqual([]);
     expect(switchWarningsFor({ ...snapshot, switchBlockers: [ { branch: 'alvo', paths: [ 'b.txt' as RelativePath ] } ] }, 'skip-worktree')).toEqual([ { branch: 'alvo', paths: [ 'b.txt' ] } ]);
+  });
+
+  it('identifies each blocked branch and path set so a blocker is announced once', () => {
+    const keys = switchBlockerKeys(snapshot);
+    expect(keys).toEqual([ JSON.stringify([ snapshot.context.root, 'alvo', [ 'y.txt' ] ]) ]);
+    expect(switchBlockerKeys({ ...snapshot, switchBlockers: [] })).toEqual([]);
   });
 
   it('hides external lines when the setting is off, and counts items needing attention', () => {
