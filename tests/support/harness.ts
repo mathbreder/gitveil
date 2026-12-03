@@ -1,38 +1,15 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { type ProtectionDecisionPort, type UnsavedEditorPort } from '../../src/application/ports/interaction';
-import { type ProtectedDecision, type RepositoryContext } from '../../src/application/types';
-import { createServices, type GitVeilServices } from '../../src/composition/container';
-import { type ProtectedOperation, type ProtectionAssessment } from '../../src/domain/protection';
+import { type UnsavedEditorPort } from '../../src/application/ports/interaction';
+import { type RepositoryContext } from '../../src/application/types';
+import {
+  createServices,
+  type GitVeilServices,
+  type ServiceOverrides,
+} from '../../src/composition/container';
 
 import { git, writeRepoFile } from './git-fixture';
-
-export class ScriptedDecisions implements ProtectionDecisionPort {
-  public readonly strategyRequests: ProtectionAssessment[] = [];
-  public readonly confirmations: boolean[] = [];
-
-  constructor(
-    private readonly strategies: ProtectedDecision[] = [],
-    private readonly confirmationAnswers: boolean[] = [],
-  ) {}
-
-  public chooseStrategy(
-    _operation: ProtectedOperation,
-    assessment: ProtectionAssessment,
-  ): Promise<ProtectedDecision> {
-    this.strategyRequests.push(assessment);
-
-    return Promise.resolve(this.strategies.shift() ?? 'cancel');
-  }
-
-  public confirmContinueWithoutStash(): Promise<boolean> {
-    const answer = this.confirmationAnswers.shift() ?? false;
-    this.confirmations.push(answer);
-
-    return Promise.resolve(answer);
-  }
-}
 
 export class FixedEditor implements UnsavedEditorPort {
   constructor(private readonly dirty: readonly string[] = []) {}
@@ -44,22 +21,21 @@ export class FixedEditor implements UnsavedEditorPort {
 
 export type Harness = {
   readonly services: GitVeilServices;
-  readonly decisions: ScriptedDecisions;
   readonly context: RepositoryContext;
 };
 
 export const createHarness = async (
   root: string,
-  decisions: ScriptedDecisions = new ScriptedDecisions(),
   editor: UnsavedEditorPort = new FixedEditor(),
+  overrides: ServiceOverrides = {},
 ): Promise<Harness> => {
-  const services = createServices({ editor, decisions });
+  const services = createServices({ editor }, overrides);
   const resolved = await services.inspection.resolveRepository(root);
   if (!resolved.ok) {
     throw new Error(`not a repository: ${root}`);
   }
 
-  return { services, decisions, context: resolved.value };
+  return { services, context: resolved.value };
 };
 
 export const readRepoFile = (root: string, relativePath: string): string =>

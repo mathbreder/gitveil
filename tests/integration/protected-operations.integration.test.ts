@@ -17,7 +17,6 @@ import {
   type Harness,
   readRepoFile,
   type RemoteFixture,
-  ScriptedDecisions,
   statusLines,
 } from '../support/harness';
 
@@ -74,6 +73,19 @@ const createScenario = (label: string): Scenario => {
   return { fixture, remote };
 };
 
+const createConflictingNotes = async (scenario: Scenario): Promise<Harness> => {
+  const harness = await createHarness(scenario.fixture.root);
+  writeRepoFile(scenario.fixture.root, 'notes.txt', 'local notes\n');
+  await harness.services.addFilter.execute({
+    context: harness.context,
+    target: file('notes.txt'),
+    mechanism: 'skip-worktree',
+  });
+  scenario.remote.publish('notes.txt', 'upstream notes\n', 'upstream change');
+
+  return harness;
+};
+
 describe('protected operations', () => {
   let scenario: Scenario;
 
@@ -95,11 +107,10 @@ describe('protected operations', () => {
     expect(outcome).toMatchObject({ kind: 'completed', stashRestored: false });
     expect(readRepoFile(scenario.fixture.root, 'other.txt')).toBe('remote\n');
     expect(stashList(scenario.fixture.root)).toEqual([]);
-    expect(harness.decisions.strategyRequests).toHaveLength(0);
   });
 
   it('stashes only the protected hidden change, pulls, and restores the change and its flag', async () => {
-    const harness = await createHarness(scenario.fixture.root, new ScriptedDecisions([ 'stash' ]));
+    const harness = await createHarness(scenario.fixture.root);
     writeRepoFile(scenario.fixture.root, 'config/local.json', '{"v":2}\n');
     await registerSkip(harness, 'config/local.json');
     scenario.remote.publish('other.txt', 'remote\n', 'remote change');
@@ -112,12 +123,10 @@ describe('protected operations', () => {
     expect(readRepoFile(scenario.fixture.root, 'other.txt')).toBe('remote\n');
     expect(stashList(scenario.fixture.root)).toEqual([]);
     expect(journalExists(scenario.fixture.root)).toBe(false);
-    const risks = harness.decisions.strategyRequests[0]?.risks ?? [];
-    expect(risks.find((risk) => risk.path === 'config/local.json')?.reasons).toContain('hidden-modification');
   });
 
   it('keeps staged and unstaged changes of a registered file across a checkout', async () => {
-    const harness = await createHarness(scenario.fixture.root, new ScriptedDecisions([ 'stash' ]));
+    const harness = await createHarness(scenario.fixture.root);
     git(scenario.fixture.root, [ 'branch', 'feature' ]);
     writeRepoFile(scenario.fixture.root, 'notes.txt', 'staged notes\n');
     git(scenario.fixture.root, [ 'add', '--', 'notes.txt' ]);
@@ -141,7 +150,7 @@ describe('protected operations', () => {
   });
 
   it('restores everything when the Git operation itself fails', async () => {
-    const harness = await createHarness(scenario.fixture.root, new ScriptedDecisions([ 'stash' ]));
+    const harness = await createHarness(scenario.fixture.root);
     writeRepoFile(scenario.fixture.root, 'config/local.json', '{"v":3}\n');
     await registerSkip(harness, 'config/local.json');
 
@@ -157,70 +166,33 @@ describe('protected operations', () => {
     expect(journalExists(scenario.fixture.root)).toBe(false);
   });
 
-  it('keeps the stash and reports conflicts when the change cannot be restored cleanly', async () => {
-    const harness = await createHarness(scenario.fixture.root, new ScriptedDecisions([ 'stash' ]));
-    writeRepoFile(scenario.fixture.root, 'notes.txt', 'local notes\n');
-    await harness.services.addFilter.execute({
-      context: harness.context,
-      target: file('notes.txt'),
-      mechanism: 'skip-worktree',
-    });
-    scenario.remote.publish('notes.txt', 'upstream notes\n', 'upstream change');
+  it('resolves a managed content conflict with the local version without blocking the pull', async () => {
+    const harness = await createConflictingNotes(scenario);
 
     const outcome = await harness.services.protectedOperation.execute(harness.context, pull);
 
-    expect(outcome).toMatchObject({
-      kind: 'failed',
-      reason: 'stash-conflict',
-      conflictedPaths: [ 'notes.txt' ],
-    });
-    expect(stashList(scenario.fixture.root).some((line) => line.includes('gitveil:'))).toBe(true);
-    expect(journalExists(scenario.fixture.root)).toBe(true);
-
-    const blocked = await harness.services.protectedOperation.execute(harness.context, pull);
-    expect(blocked).toMatchObject({ kind: 'blocked', reason: 'transaction-pending' });
-
-    const unresolved = await harness.services.recoverTransaction.execute(harness.context);
-    expect(unresolved).toMatchObject({ kind: 'conflicts', conflictedPaths: [ 'notes.txt' ] });
-
-    writeRepoFile(scenario.fixture.root, 'notes.txt', 'resolved notes\n');
-    git(scenario.fixture.root, [ 'add', '--', 'notes.txt' ]);
-    const recovered = await harness.services.recoverTransaction.execute(harness.context);
-    expect(recovered.kind).toBe('recovered');
-    expect(recovered.kind === 'recovered' ? recovered.stashMarker?.startsWith('gitveil:') : false).toBe(true);
+    expect(outcome).toMatchObject({ kind: 'completed', localPrevailed: [ 'notes.txt' ] });
+    expect(readRepoFile(scenario.fixture.root, 'notes.txt')).toBe('local notes\n');
+    expect(stashList(scenario.fixture.root)).toEqual([]);
+    expect(journalExists(scenario.fixture.root)).toBe(false);
     expect(flagLines(scenario.fixture.root)).toContain('S notes.txt');
-    expect(journalExists(scenario.fixture.root)).toBe(false);
+    expect(git(scenario.fixture.root, [ 'ls-files', '-u' ])).toBe('');
   });
 
-  it('does nothing when the user cancels the decision', async () => {
-    const harness = await createHarness(scenario.fixture.root, new ScriptedDecisions([ 'cancel' ]));
-    writeRepoFile(scenario.fixture.root, 'config/local.json', '{"v":4}\n');
-    await registerSkip(harness, 'config/local.json');
+  it('stashes without asking when a registered file has unsaved editor changes', async () => {
+    const harness = await createHarness(
+      scenario.fixture.root,
+      new FixedEditor([ 'notes.txt' ]),
+    );
+    writeRepoFile(scenario.fixture.root, 'notes.txt', 'local notes\n');
+    await registerSkip(harness, 'notes.txt');
     scenario.remote.publish('other.txt', 'remote\n', 'remote change');
 
     const outcome = await harness.services.protectedOperation.execute(harness.context, pull);
 
-    expect(outcome).toEqual({ kind: 'cancelled' });
-    expect(readRepoFile(scenario.fixture.root, 'config/local.json')).toBe('{"v":4}\n');
-    expect(flagLines(scenario.fixture.root)).toContain('S config/local.json');
-    expect(existsSync(join(scenario.fixture.root, 'other.txt'))).toBe(false);
-    expect(journalExists(scenario.fixture.root)).toBe(false);
-  });
-
-  it('runs without stash only after explicit confirmation, and never discards local work', async () => {
-    const decisions = new ScriptedDecisions([ 'continue', 'continue' ], [ false, true ]);
-    const harness = await createHarness(scenario.fixture.root, decisions);
-    writeRepoFile(scenario.fixture.root, 'config/local.json', '{"v":5}\n');
-    await registerSkip(harness, 'config/local.json');
-    scenario.remote.publish('other.txt', 'remote\n', 'remote change');
-
-    const refused = await harness.services.protectedOperation.execute(harness.context, pull);
-    expect(refused).toEqual({ kind: 'cancelled' });
-
-    const accepted = await harness.services.protectedOperation.execute(harness.context, pull);
-    expect(accepted).toMatchObject({ kind: 'completed', stashRestored: false });
-    expect(readRepoFile(scenario.fixture.root, 'config/local.json')).toBe('{"v":5}\n');
-    expect(flagLines(scenario.fixture.root)).toContain('S config/local.json');
+    expect(outcome).toMatchObject({ kind: 'completed', stashRestored: true });
+    expect(readRepoFile(scenario.fixture.root, 'notes.txt')).toBe('local notes\n');
+    expect(flagLines(scenario.fixture.root)).toContain('S notes.txt');
     expect(stashList(scenario.fixture.root)).toEqual([]);
   });
 
@@ -234,8 +206,7 @@ describe('protected operations', () => {
   });
 
   it('backs up registered untracked files before the operation', async () => {
-    const decisions = new ScriptedDecisions([ 'stash' ]);
-    const harness = await createHarness(scenario.fixture.root, decisions);
+    const harness = await createHarness(scenario.fixture.root);
     writeRepoFile(scenario.fixture.root, 'build.log', 'generated\n');
     await harness.services.addFilter.execute({
       context: harness.context,
@@ -246,31 +217,10 @@ describe('protected operations', () => {
 
     const outcome = await harness.services.protectedOperation.execute(harness.context, pull);
 
-    expect(outcome).toMatchObject({ kind: 'completed' });
+    expect(outcome).toMatchObject({ kind: 'completed', recoveryPending: undefined });
     const backupsRoot = join(scenario.fixture.root, '.git', 'gitveil', 'backups');
-    const [ backupId ] = readdirSync(backupsRoot);
-    expect(backupId).toBeDefined();
-    expect(readRepoFile(join(backupsRoot, backupId ?? ''), 'build.log')).toBe('generated\n');
+    expect(existsSync(backupsRoot) ? readdirSync(backupsRoot) : []).toEqual([]);
     expect(readRepoFile(scenario.fixture.root, 'build.log')).toBe('generated\n');
-  });
-
-  it('asks for a decision when a registered file has unsaved editor changes', async () => {
-    const decisions = new ScriptedDecisions([ 'cancel' ]);
-    const harness = await createHarness(
-      scenario.fixture.root,
-      decisions,
-      new FixedEditor([ 'notes.txt' ]),
-    );
-    await harness.services.addFilter.execute({
-      context: harness.context,
-      target: file('notes.txt'),
-      mechanism: 'exclude',
-    });
-
-    const outcome = await harness.services.protectedOperation.execute(harness.context, pull);
-
-    expect(outcome).toEqual({ kind: 'cancelled' });
-    expect(decisions.strategyRequests[0]?.risks[0]?.reasons).toContain('unsaved-editor');
   });
 
   it('recovers an operation interrupted after the stash was created', async () => {
@@ -286,6 +236,7 @@ describe('protected operations', () => {
       stage: 'stashed',
       startedAt: '2026-01-01T00:00:00.000Z',
       releasedFlags: [ { path: configPath(), mechanism: 'skip-worktree' } ],
+      backupPaths: [],
       conflictedPaths: [],
       stashCommit,
     };
@@ -293,7 +244,7 @@ describe('protected operations', () => {
 
     const outcome = await harness.services.recoverTransaction.execute(harness.context);
 
-    expect(outcome).toMatchObject({ kind: 'recovered', stashMarker: undefined });
+    expect(outcome).toMatchObject({ kind: 'recovered' });
     expect(readRepoFile(scenario.fixture.root, 'config/local.json')).toBe('{"v":6}\n');
     expect(flagLines(scenario.fixture.root)).toContain('S config/local.json');
     expect(stashList(scenario.fixture.root)).toEqual([]);
@@ -306,7 +257,7 @@ describe('protected operations', () => {
   });
 
   it('switches branches through the protected path with the same guarantees', async () => {
-    const harness = await createHarness(scenario.fixture.root, new ScriptedDecisions([ 'stash' ]));
+    const harness = await createHarness(scenario.fixture.root);
     git(scenario.fixture.root, [ 'branch', 'other-branch' ]);
     writeRepoFile(scenario.fixture.root, 'config/local.json', '{"v":7}\n');
     await registerSkip(harness, 'config/local.json');
@@ -322,4 +273,3 @@ describe('protected operations', () => {
     expect(statusLines(scenario.fixture.root)).toEqual([]);
   });
 });
-

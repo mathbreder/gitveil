@@ -7,10 +7,10 @@ import { type RelativePath } from '../../../src/domain/relative-path';
 import { findOwningRepository, relativeInsideRoot } from '../../../src/presentation/shared/repository-matching';
 import { resolveFsPaths } from '../../../src/presentation/shared/target-resolver';
 import {
-  buildMechanismChildren,
+  buildHiddenChildren,
   countProblems,
+  recoveryActionsFor,
   type RepositoryNode,
-  switchBlockerKeys,
   switchWarningsFor,
 } from '../../../src/presentation/tree/tree-model';
 
@@ -35,6 +35,7 @@ const inspected = (
     mechanism,
     suspended: false,
     ownsRestriction: mechanism !== 'exclude',
+    ownedPaths: [],
   };
 
   return {
@@ -83,6 +84,7 @@ describe('tree model grouping', () => {
   const snapshot: RepositorySnapshot = {
     context: { root: 'C:/r', commonDir: 'C:/r/.git', gitDir: 'C:/r/.git' },
     enabled: true,
+    recovery: undefined,
     entries: [
       inspected('1', 'a.txt', 'exclude', 'active'),
       inspected('2', 'b.txt', 'skip-worktree', 'divergent'),
@@ -97,8 +99,8 @@ describe('tree model grouping', () => {
   };
   const node: RepositoryNode = { kind: 'repository', context: snapshot.context, snapshot };
 
-  it('lists only the entries and external flags of the requested mechanism', () => {
-    const children = buildMechanismChildren(node, 'skip-worktree', true);
+  it('lists every entry in the single view, followed by the external lines and flags', () => {
+    const children = buildHiddenChildren(node, true);
     const labels = children.map((child) => {
       if (child.kind === 'entry') {
         return child.inspected.entry.id;
@@ -106,7 +108,7 @@ describe('tree model grouping', () => {
 
       return child.kind === 'external' ? child.label : child.kind;
     });
-    expect(labels).toEqual([ '2', 'x.txt' ]);
+    expect(labels).toEqual([ ...snapshot.entries.map((item) => item.entry.id), 'local.log', 'x.txt', 'y.txt' ]);
   });
 
   it('shows a switch warning only under the mechanism that owns the blocked file', () => {
@@ -115,15 +117,115 @@ describe('tree model grouping', () => {
     expect(switchWarningsFor({ ...snapshot, switchBlockers: [ { branch: 'alvo', paths: [ 'b.txt' as RelativePath ] } ] }, 'skip-worktree')).toEqual([ { branch: 'alvo', paths: [ 'b.txt' ] } ]);
   });
 
-  it('identifies each blocked branch and path set so a blocker is announced once', () => {
-    const keys = switchBlockerKeys(snapshot);
-    expect(keys).toEqual([ JSON.stringify([ snapshot.context.root, 'alvo', [ 'y.txt' ] ]) ]);
-    expect(switchBlockerKeys({ ...snapshot, switchBlockers: [] })).toEqual([]);
-  });
-
   it('hides external lines when the setting is off, and counts items needing attention', () => {
-    const children = buildMechanismChildren(node, 'assume-unchanged', false);
+    const children = buildHiddenChildren(node, false);
     expect(children.every((child) => child.kind === 'entry')).toBe(true);
     expect(countProblems(snapshot)).toBe(2);
+  });
+});
+
+describe('pending recovery nodes', () => {
+  const recovery = (conflictedPaths: string[], backupPaths: string[]) => ({
+    transactionId: 'tx-1',
+    operation: { kind: 'pull' as const },
+    stage: 'needs-recovery' as const,
+    affectedPaths: [ ...conflictedPaths, ...backupPaths ],
+    conflictedPaths,
+    backupPaths,
+    backupDirectory: 'C:/r/.git/gitveil/backups/tx-1',
+  });
+
+  const repository = (recoveryValue: ReturnType<typeof recovery> | undefined): RepositoryNode => ({
+    kind: 'repository',
+    context: { root: 'C:/r', commonDir: 'C:/r/.git', gitDir: 'C:/r/.git' },
+    snapshot: {
+      context: { root: 'C:/r', commonDir: 'C:/r/.git', gitDir: 'C:/r/.git' },
+      enabled: true,
+      recovery: recoveryValue,
+      entries: [ inspected('1', 'a.txt', 'skip-worktree', 'recovery-pending') ],
+      externalFlags: [],
+      externalExcludeLines: [],
+      switchBlockers: [],
+    },
+  });
+
+  it('places the recovery node before the entries only when a recovery is pending', () => {
+    const children = buildHiddenChildren(repository(recovery([ 'a.txt' ], [])), false);
+
+    expect(children[0]).toMatchObject({ kind: 'recovery' });
+    expect(children[1]).toMatchObject({ kind: 'entry' });
+    expect(buildHiddenChildren(repository(undefined), false).map((node) => node.kind)).toEqual([ 'entry' ]);
+  });
+
+  it('offers revert only for conflicts and the backup folder only when backups exist', () => {
+    const node = { kind: 'recovery' as const, repository: repository(recovery([ 'a.txt' ], [])), recovery: recovery([ 'a.txt' ], []) };
+    const actions = recoveryActionsFor(node).map((item) => item.action);
+
+    expect(actions).toEqual([ 'recover', 'revert' ]);
+    const withBackup = recovery([], [ 'build.log' ]);
+    const backupActions = recoveryActionsFor({ ...node, recovery: withBackup })
+      .map((item) => item.action);
+    expect(backupActions).toEqual([ 'recover', 'backup' ]);
+  });
+
+  it('counts pending recovery entries as problems', () => {
+    expect(countProblems(repository(recovery([ 'a.txt' ], [])).snapshot)).toBe(1);
+  });
+});
+
+describe('file tree of hidden entries', () => {
+  const repositoryWith = (entries: InspectedEntry[]): RepositoryNode => ({
+    kind: 'repository',
+    context: { root: 'C:/r', commonDir: 'C:/r/.git', gitDir: 'C:/r/.git' },
+    snapshot: {
+      context: { root: 'C:/r', commonDir: 'C:/r/.git', gitDir: 'C:/r/.git' },
+      enabled: true,
+      recovery: undefined,
+      entries,
+      externalFlags: [],
+      externalExcludeLines: [],
+      switchBlockers: [],
+    },
+  });
+
+  it('groups nested paths into folders and shows only the file name on the leaf', () => {
+    const children = buildHiddenChildren(
+      repositoryWith([
+        inspected('1', 'src/app/main.ts', 'skip-worktree', 'active'),
+        inspected('2', 'src/app/util.ts', 'skip-worktree', 'active'),
+        inspected('3', 'README.md', 'skip-worktree', 'active'),
+      ]),
+      false,
+    );
+
+    expect(children.map((node) => node.kind)).toEqual([ 'folder', 'entry' ]);
+    const src = children[0];
+    expect(src).toMatchObject({ kind: 'folder', name: 'src', path: 'src' });
+    const app = src?.kind === 'folder' ? src.children[0] : undefined;
+    expect(app).toMatchObject({ kind: 'folder', name: 'app', path: 'src/app' });
+    const leaves = app?.kind === 'folder' ? app.children : [];
+    expect(leaves.map((node) => (node.kind === 'entry' ? node.label : node.kind))).toEqual([
+      'main.ts',
+      'util.ts',
+    ]);
+    expect(children[1]).toMatchObject({ kind: 'entry', label: 'README.md' });
+  });
+
+  it('keeps pattern entries at the root, labelled by their pattern', () => {
+    const pattern: InspectedEntry = {
+      ...inspected('p', 'unused.txt', 'exclude', 'active'),
+      entry: {
+        id: 'p',
+        target: { kind: 'pattern', pattern: '*.log' },
+        mechanism: 'exclude',
+        suspended: false,
+        ownsRestriction: false,
+        ownedPaths: [],
+      },
+    };
+
+    const children = buildHiddenChildren(repositoryWith([ pattern ]), false);
+
+    expect(children).toMatchObject([ { kind: 'entry', label: '*.log' } ]);
   });
 });
