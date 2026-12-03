@@ -1,4 +1,5 @@
 import { type IndexFlagSnapshot, type StatusCode, type StatusEntry } from '../../application/types';
+import { type RenameCandidate } from '../../domain/rename-plan';
 
 export const splitNul = (output: string): string[] =>
   output.split('\0').filter((token) => token.length > 0);
@@ -59,6 +60,32 @@ export const parseStatusPorcelain = (output: string): StatusEntry[] => {
   }
 
   return entries;
+};
+
+export const parseNameStatusRenames = (output: string): RenameCandidate[] => {
+  const tokens = splitNul(output);
+  const candidates: RenameCandidate[] = [];
+  for (let position = 0; position < tokens.length; position += 1) {
+    const status = tokens[position] ?? '';
+    const kind = status.charAt(0);
+    if (kind === 'R' || kind === 'C') {
+      const source = tokens[position + 1];
+      const target = tokens[position + 2];
+      if (source !== undefined && target !== undefined) {
+        candidates.push({
+          kind: kind === 'R' ? 'rename' : 'copy',
+          score: Number.parseInt(status.slice(1), 10),
+          source,
+          target,
+        });
+      }
+      position += 2;
+    } else {
+      position += 1;
+    }
+  }
+
+  return candidates;
 };
 
 export const parseBranchList = (output: string): string[] =>

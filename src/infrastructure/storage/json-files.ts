@@ -32,11 +32,30 @@ export const readJsonIfExists = async (filePath: string): Promise<unknown> => {
   }
 };
 
+const TRANSIENT_RENAME_ERRORS = new Set([ 'EPERM', 'EACCES', 'EBUSY' ]);
+const RENAME_ATTEMPTS = 5;
+
+const renameWithRetry = async (from: string, to: string): Promise<void> => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await rename(from, to);
+
+      return;
+    } catch (error) {
+      const transient = isNodeError(error) && TRANSIENT_RENAME_ERRORS.has(error.code ?? '');
+      if (!transient || attempt >= RENAME_ATTEMPTS) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
+    }
+  }
+};
+
 export const writeJsonAtomic = async (filePath: string, value: unknown): Promise<void> => {
   await mkdir(dirname(filePath), { recursive: true });
   const temporary = join(dirname(filePath), `.${randomUUID()}.tmp`);
   await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-  await rename(temporary, filePath);
+  await renameWithRetry(temporary, filePath);
 };
 
 export const gitveilStateDirectory = (commonDir: string): string => join(commonDir, 'gitveil');

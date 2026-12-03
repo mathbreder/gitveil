@@ -114,12 +114,59 @@ export class GitMutation implements GitMutationPort {
     return parseStashList(output.stdout).find((entry) => entry.subject.includes(marker))?.commit;
   }
 
+  public async restoreStashWorktree(
+    root: string,
+    commit: string,
+    path: RelativePath,
+  ): Promise<Result<void, GitFailure>> {
+    try {
+      await this.runner.run(root, [ 'reset', '--quiet', '--', literalPathspec(path) ]);
+      await this.runner.run(root, [
+        'restore',
+        `--source=${commit}`,
+        '--worktree',
+        '--',
+        literalPathspec(path),
+      ]);
+
+      return ok(undefined);
+    } catch (error) {
+      return err(toFailure(error));
+    }
+  }
+
+  public async restoreFromHead(
+    root: string,
+    path: RelativePath,
+  ): Promise<Result<void, GitFailure>> {
+    try {
+      await this.runner.run(root, [
+        'restore',
+        '--source=HEAD',
+        '--staged',
+        '--worktree',
+        '--',
+        literalPathspec(path),
+      ]);
+
+      return ok(undefined);
+    } catch (error) {
+      return err(toFailure(error));
+    }
+  }
+
   public async applyStash(
     root: string,
     commit: string,
+    withIndex: boolean,
   ): Promise<Result<StashApplyOutcome, GitFailure>> {
     try {
-      await this.runner.run(root, [ 'stash', 'apply', '--index', commit ]);
+      await this.runner.run(root, [
+        'stash',
+        'apply',
+        ...(withIndex ? [ '--index' ] : []),
+        commit,
+      ]);
 
       return ok({ status: 'applied' });
     } catch (error) {
@@ -143,6 +190,54 @@ export class GitMutation implements GitMutationPort {
         return ok(undefined);
       }
       await this.runner.run(root, [ 'stash', 'drop', '--quiet', `stash@{${position}}` ]);
+
+      return ok(undefined);
+    } catch (error) {
+      return err(toFailure(error));
+    }
+  }
+
+  public async unstagePath(root: string, path: RelativePath): Promise<Result<void, GitFailure>> {
+    try {
+      const head = await this.runner.run(
+        root,
+        [ 'rev-parse', '--verify', '--quiet', 'HEAD' ],
+        { okExitCodes: [ 0, 1 ] },
+      );
+      const args = head.exitCode === 0
+        ? [ 'restore', '--staged', '--', literalPathspec(path) ]
+        : [ 'rm', '--cached', '--quiet', '--', literalPathspec(path) ];
+      await this.runner.run(root, args);
+
+      return ok(undefined);
+    } catch (error) {
+      return err(toFailure(error));
+    }
+  }
+
+  public async removeFromIndex(
+    root: string,
+    path: RelativePath,
+  ): Promise<Result<void, GitFailure>> {
+    try {
+      await this.runner.run(root, [
+        'rm',
+        '--cached',
+        '--quiet',
+        '--force',
+        '--',
+        literalPathspec(path),
+      ]);
+
+      return ok(undefined);
+    } catch (error) {
+      return err(toFailure(error));
+    }
+  }
+
+  public async resetMerge(root: string): Promise<Result<void, GitFailure>> {
+    try {
+      await this.runner.run(root, [ 'reset', '--merge', '--quiet' ]);
 
       return ok(undefined);
     } catch (error) {

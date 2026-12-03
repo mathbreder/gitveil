@@ -10,6 +10,7 @@ import {
   type FilterTarget,
 } from '../../domain/filter-target';
 import { PROTECTED_OPERATION_KINDS, type ProtectedOperation } from '../../domain/protection';
+import { parseRelativePath, type RelativePath } from '../../domain/relative-path';
 import { err, ok, type Result } from '../../domain/result';
 import {
   type ReleasedFlag,
@@ -70,6 +71,25 @@ export const parseTarget = (record: JsonRecord): Result<FilterTarget, string> =>
   }
 };
 
+const parseOwnedPaths = (value: unknown): Result<RelativePath[], string> => {
+  if (value === undefined) {
+    return ok([]);
+  }
+  if (!Array.isArray(value)) {
+    return err('ownedPaths must be an array');
+  }
+  const paths: RelativePath[] = [];
+  for (const item of value) {
+    const parsed = typeof item === 'string' ? parseRelativePath(item) : undefined;
+    if (!parsed?.ok) {
+      return err('invalid owned path');
+    }
+    paths.push(parsed.value);
+  }
+
+  return ok(paths);
+};
+
 export const parseEntry = (record: JsonRecord): Result<FilterEntry, string> => {
   const id = readString(record, 'id');
   const target = parseTarget(record);
@@ -88,6 +108,10 @@ export const parseEntry = (record: JsonRecord): Result<FilterEntry, string> => {
     return err('invalid entry');
   }
   const lastError = readOptionalString(record, 'lastError');
+  const owned = parseOwnedPaths(record['ownedPaths']);
+  if (!owned.ok) {
+    return err(owned.error);
+  }
 
   return ok({
     id: id.value,
@@ -95,6 +119,7 @@ export const parseEntry = (record: JsonRecord): Result<FilterEntry, string> => {
     mechanism: mechanism.value,
     suspended: suspended.value,
     ownsRestriction: owns.value,
+    ownedPaths: owned.value,
     lastError,
   });
 };

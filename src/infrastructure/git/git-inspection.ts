@@ -4,6 +4,7 @@ import { type GitInspectionPort, type RepositoryLocation } from '../../applicati
 import { type GitFailure, type IndexFlagSnapshot, type StatusEntry } from '../../application/types';
 import { type InProgressOperation } from '../../domain/protection';
 import { parseRelativePath, type RelativePath } from '../../domain/relative-path';
+import { type RenameCandidate } from '../../domain/rename-plan';
 import { err, ok, type Result } from '../../domain/result';
 import { pathExists, resolveInside } from '../fs-utils';
 
@@ -11,6 +12,7 @@ import {
   parseBranchList,
   parseLsFilesStage,
   parseLsFilesVerbose,
+  parseNameStatusRenames,
   parseStatusPorcelain,
   parseWorktreeRoots,
   splitNul,
@@ -175,8 +177,105 @@ export class GitInspection implements GitInspectionPort {
     return parseStatusPorcelain(output.stdout);
   }
 
-  public async readStagedPaths(root: string): Promise<readonly string[]> {
-    const output = await this.runner.run(root, [ 'diff', '--cached', '--name-only', '-z' ]);
+  public async readPathStatus(root: string, path: RelativePath): Promise<readonly StatusEntry[]> {
+    return this.readStatus(root, [ literalPathspec(path) ]);
+  }
+
+  public async listChangedPaths(
+    root: string,
+    from: string,
+    to: string,
+  ): Promise<readonly string[]> {
+    const output = await this.runner.run(root, [
+      'diff',
+      '--name-only',
+      '-z',
+      '--no-renames',
+      from,
+      to,
+    ]);
+
+    return splitNul(output.stdout);
+  }
+
+  public async listRenameCandidates(
+    root: string,
+    from: string,
+    to: string,
+  ): Promise<readonly RenameCandidate[]> {
+    const output = await this.runner.run(root, [
+      'diff',
+      '--name-status',
+      '-z',
+      '-M',
+      '-C',
+      from,
+      to,
+    ]);
+
+    return parseNameStatusRenames(output.stdout);
+  }
+
+  public async readIndexBlob(root: string, path: RelativePath): Promise<string | undefined> {
+    const output = await this.runner.run(root, [ 'ls-files', '-s', '-z', '--', literalPathspec(path) ]);
+    const entry = splitNul(output.stdout).find((token) => token.endsWith(`\t${path}`));
+    const [ , blob, stage ] = entry?.split(/[ \t]/) ?? [];
+
+    return stage === '0' ? blob : undefined;
+  }
+
+  public async readBlobAt(
+    root: string,
+    revision: string,
+    path: RelativePath,
+  ): Promise<string | undefined> {
+    const output = await this.runner.run(
+      root,
+      [ 'ls-tree', '-z', revision, '--', path ],
+      { okExitCodes: [ 0, 128 ] },
+    );
+    const entry = splitNul(output.stdout).find((token) => token.endsWith(`\t${path}`));
+    const [ , type, oid ] = entry?.split(/[ \t]/) ?? [];
+
+    return type === 'blob' ? oid : undefined;
+  }
+
+  public async hashWorktreeFile(root: string, path: RelativePath): Promise<string | undefined> {
+    const output = await this.runner.run(root, [ 'hash-object', '--', path ], { okExitCodes: [ 0, 1 ] });
+    const hash = output.stdout.trim();
+
+    return output.exitCode === 0 && hash.length > 0 ? hash : undefined;
+  }
+
+  public async resolveObject(root: string, spec: string): Promise<string | undefined> {
+    const output = await this.runner.run(
+      root,
+      [ 'rev-parse', '--verify', '--quiet', spec ],
+      { okExitCodes: [ 0, 1 ] },
+    );
+    const oid = output.stdout.trim();
+
+    return output.exitCode === 0 && oid.length > 0 ? oid : undefined;
+  }
+
+  public async readHead(root: string): Promise<string | undefined> {
+    const output = await this.runner.run(
+      root,
+      [ 'rev-parse', '--verify', '--quiet', 'HEAD' ],
+      { okExitCodes: [ 0, 1 ] },
+    );
+    const head = output.stdout.trim();
+
+    return output.exitCode === 0 && head.length > 0 ? head : undefined;
+  }
+
+  public async listIndexPathsUnder(root: string, path: RelativePath): Promise<readonly string[]> {
+    const output = await this.runner.run(root, [
+      'ls-files',
+      '-z',
+      '--',
+      literalPathspec(path),
+    ]);
 
     return splitNul(output.stdout);
   }

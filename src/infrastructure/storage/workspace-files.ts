@@ -1,4 +1,4 @@
-import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { type FileSystemPort } from '../../application/ports/storage';
@@ -24,6 +24,24 @@ export class WorkspaceFiles implements FileSystemPort {
     return pathExists(resolveInside(context.root, relativePath));
   }
 
+  public async readText(
+    context: RepositoryContext,
+    relativePath: string,
+  ): Promise<string | undefined> {
+    try {
+      return await readFile(resolveInside(context.root, relativePath), 'utf8');
+    } catch (error) {
+      if (isNodeError(error) && error.code === 'ENOENT') {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  public backupDirectory(context: RepositoryContext, transactionId: string): string {
+    return backupDirectoryFor(context.gitDir, transactionId);
+  }
+
   public async backupFiles(
     context: RepositoryContext,
     transactionId: string,
@@ -36,6 +54,12 @@ export class WorkspaceFiles implements FileSystemPort {
         const source = resolveInside(context.root, relativePath);
         if (!(await pathExists(source))) {
           continue;
+        }
+        if ((await lstat(source)).isSymbolicLink()) {
+          return err({
+            code: 'git-failed',
+            message: `symbolic links cannot be backed up safely: ${relativePath}`,
+          });
         }
         const destination = resolveInside(destinationRoot, relativePath);
         await mkdir(dirname(destination), { recursive: true });
@@ -52,5 +76,44 @@ export class WorkspaceFiles implements FileSystemPort {
     }
 
     return ok(copied);
+  }
+
+  public async backupMatches(
+    context: RepositoryContext,
+    transactionId: string,
+    relativePath: string,
+  ): Promise<boolean> {
+    const worktreeFile = resolveInside(context.root, relativePath);
+    const backup = resolveInside(backupDirectoryFor(context.gitDir, transactionId), relativePath);
+    if (!(await pathExists(worktreeFile)) || !(await pathExists(backup))) {
+      return false;
+    }
+    const [ current, saved ] = await Promise.all([ readFile(worktreeFile), readFile(backup) ]);
+
+    return current.equals(saved);
+  }
+
+  public async restoreBackup(
+    context: RepositoryContext,
+    transactionId: string,
+    relativePath: string,
+  ): Promise<Result<void, GitFailure>> {
+    try {
+      const backup = resolveInside(backupDirectoryFor(context.gitDir, transactionId), relativePath);
+      const target = resolveInside(context.root, relativePath);
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(backup, target);
+    } catch (error) {
+      return err(failureFrom(error));
+    }
+    if (!(await this.backupMatches(context, transactionId, relativePath))) {
+      return err({ code: 'git-failed', message: `restored content differs: ${relativePath}` });
+    }
+
+    return ok(undefined);
+  }
+
+  public async discardBackups(context: RepositoryContext, transactionId: string): Promise<void> {
+    await rm(backupDirectoryFor(context.gitDir, transactionId), { recursive: true, force: true });
   }
 }

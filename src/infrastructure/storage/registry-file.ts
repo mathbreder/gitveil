@@ -72,6 +72,7 @@ export const serializeRegistryDocument = (document: RegistryDocument): JsonRecor
         mechanism: entry.mechanism,
         suspended: entry.suspended,
         ownsRestriction: entry.ownsRestriction,
+        ownedPaths: entry.ownedPaths,
         ...(entry.lastError === undefined ? {} : { lastError: entry.lastError }),
       })),
     };

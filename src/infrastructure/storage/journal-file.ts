@@ -29,9 +29,40 @@ export const serializeTransaction = (transaction: Transaction): Record<string, u
     mechanism: flag.mechanism,
   })),
   conflictedPaths: transaction.conflictedPaths,
+  backupPaths: transaction.backupPaths,
+  ...(transaction.conflictFingerprints === undefined
+    ? {}
+    : { conflictFingerprints: transaction.conflictFingerprints }),
+  ...(transaction.baseHead === undefined ? {} : { baseHead: transaction.baseHead }),
   ...(transaction.stashCommit === undefined ? {} : { stashCommit: transaction.stashCommit }),
   ...(transaction.failure === undefined ? {} : { failure: transaction.failure }),
 });
+
+const parseBackupPaths = (value: unknown, filePath: string): string[] => {
+  const backups = value ?? [];
+  if (
+    !Array.isArray(backups)
+    || !backups.every((item): item is string => typeof item === 'string')
+  ) {
+    throw new CorruptStateError(filePath, 'backupPaths must be a string array');
+  }
+
+  return backups;
+};
+
+const parseFingerprints = (
+  value: unknown,
+  filePath: string,
+): Record<string, string> | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isRecord(value) || !Object.values(value).every((item) => typeof item === 'string')) {
+    throw new CorruptStateError(filePath, 'conflictFingerprints must map paths to strings');
+  }
+
+  return value as Record<string, string>;
+};
 
 export const parseTransaction = (input: unknown, filePath: string): Transaction => {
   if (!isRecord(input)) {
@@ -52,6 +83,7 @@ export const parseTransaction = (input: unknown, filePath: string): Transaction 
   ) {
     throw new CorruptStateError(filePath, 'conflictedPaths must be a string array');
   }
+  const backups = parseBackupPaths(input['backupPaths'], filePath);
 
   return {
     id: id.value,
@@ -60,8 +92,11 @@ export const parseTransaction = (input: unknown, filePath: string): Transaction 
     startedAt: startedAt.value,
     releasedFlags: flags.value,
     conflictedPaths: conflicted,
+    backupPaths: backups,
+    baseHead: readOptionalString(input, 'baseHead'),
     stashCommit: readOptionalString(input, 'stashCommit'),
     failure: readOptionalString(input, 'failure'),
+    conflictFingerprints: parseFingerprints(input['conflictFingerprints'], filePath),
   };
 };
 
