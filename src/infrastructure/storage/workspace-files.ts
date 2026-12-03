@@ -1,8 +1,9 @@
-import { copyFile, lstat, mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { type FileSystemPort } from '../../application/ports/storage';
 import { type GitFailure, type RepositoryContext } from '../../application/types';
+import { type DirectoryChild } from '../../domain/directory-split';
 import { err, ok, type Result } from '../../domain/result';
 import { pathExists, resolveInside } from '../fs-utils';
 
@@ -35,6 +36,20 @@ export class WorkspaceFiles implements FileSystemPort {
         return undefined;
       }
       throw error;
+    }
+  }
+
+  public async listDirectory(
+    context: RepositoryContext,
+    relativePath: string,
+  ): Promise<Result<DirectoryChild[], string>> {
+    try {
+      const directory = resolveInside(context.root, relativePath);
+      const entries = await readdir(directory, { withFileTypes: true });
+
+      return ok(entries.map((entry) => ({ name: entry.name, isDirectory: entry.isDirectory() })));
+    } catch (error) {
+      return err(failureFrom(error).message);
     }
   }
 

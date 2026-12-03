@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { type InspectedEntry, type RepositorySnapshot } from '../../../src/application/usecases/inspect-repository';
 import { type FilterEntry, type FilterMechanism, type FilterStatus } from '../../../src/domain/filter-entry';
-import { createFileTarget, type FilterTarget } from '../../../src/domain/filter-target';
+import { createDirectoryTarget, createFileTarget, type FilterTarget } from '../../../src/domain/filter-target';
 import { type RelativePath } from '../../../src/domain/relative-path';
 import { findOwningRepository, relativeInsideRoot } from '../../../src/presentation/shared/repository-matching';
 import { resolveFsPaths } from '../../../src/presentation/shared/target-resolver';
@@ -227,5 +227,51 @@ describe('file tree of hidden entries', () => {
     const children = buildHiddenChildren(repositoryWith([ pattern ]), false);
 
     expect(children).toMatchObject([ { kind: 'entry', label: '*.log' } ]);
+  });
+});
+describe('folders before files in the hidden tree', () => {
+  const directoryEntry = (id: string, path: string): InspectedEntry => {
+    const base = inspected(id, path, 'exclude', 'active');
+    const target = createDirectoryTarget(path);
+    if (!target.ok) {
+      throw new Error(`fixture directory must be valid: ${path}`);
+    }
+
+    return { ...base, entry: { ...base.entry, target: target.value } };
+  };
+
+  const repositoryWith = (entries: InspectedEntry[]): RepositoryNode => ({
+    kind: 'repository',
+    context: { root: 'C:/r', commonDir: 'C:/r/.git', gitDir: 'C:/r/.git' },
+    snapshot: {
+      context: { root: 'C:/r', commonDir: 'C:/r/.git', gitDir: 'C:/r/.git' },
+      enabled: true,
+      recovery: undefined,
+      entries,
+      externalFlags: [],
+      externalExcludeLines: [],
+      switchBlockers: [],
+    },
+  });
+
+  it('lists folder buckets and folder entries before file entries, each group sorted by name', () => {
+    const children = buildHiddenChildren(
+      repositoryWith([
+        inspected('1', 'README.md', 'skip-worktree', 'active'),
+        directoryEntry('2', 'zeta'),
+        inspected('3', 'src/app/main.ts', 'skip-worktree', 'active'),
+        directoryEntry('4', 'alpha'),
+      ]),
+      false,
+    );
+
+    const labels = children.map((node) => {
+      if (node.kind === 'folder') {
+        return node.name;
+      }
+
+      return node.kind === 'entry' ? node.label : node.kind;
+    });
+    expect(labels).toEqual([ 'alpha', 'src', 'zeta', 'README.md' ]);
   });
 });

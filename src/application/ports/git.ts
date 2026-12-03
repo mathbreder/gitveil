@@ -17,6 +17,7 @@ export type StashApplyOutcome =
 
 export type GitInspectionPort = {
   resolveRepository(path: string): Promise<Result<RepositoryLocation, GitFailure>>;
+  listVisiblePaths(root: string): Promise<readonly string[]>;
   readIndexFlags(
     root: string,
     paths?: readonly RelativePath[],

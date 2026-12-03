@@ -1,3 +1,4 @@
+import { type DirectoryChild } from '../../domain/directory-split';
 import { type Result } from '../../domain/result';
 import { type Transaction } from '../../domain/transaction';
 import { type GitFailure, type RegistryDocument, type RepositoryContext } from '../types';
@@ -20,6 +21,10 @@ export type ExcludeFilePort = {
 
 export type FileSystemPort = {
   exists(context: RepositoryContext, relativePath: string): Promise<boolean>;
+  listDirectory(
+    context: RepositoryContext,
+    relativePath: string,
+  ): Promise<Result<DirectoryChild[], string>>;
   readText(context: RepositoryContext, relativePath: string): Promise<string | undefined>;
   backupFiles(
     context: RepositoryContext,

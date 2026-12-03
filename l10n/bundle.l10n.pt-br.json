@@ -140,5 +140,8 @@
   "Recover local content": "Recuperar conteúdo local",
   "Revert stash application": "Reverter aplicação do stash",
   "These files changed after the conflict, so GitVeil did not revert them: {0}. Recover or resolve them manually.": "Estes arquivos foram alterados após o conflito, então o GitVeil não os reverteu: {0}. Recupere-os ou resolva-os manualmente.",
-  "The stash application was reverted. The stash {0} is kept and the recovery is still pending.": "A aplicação do stash foi revertida. O stash {0} foi mantido e a recuperação continua pendente."
+  "The stash application was reverted. The stash {0} is kept and the recovery is still pending.": "A aplicação do stash foi revertida. O stash {0} foi mantido e a recuperação continua pendente.",
+  "Whole folder hidden by GitVeil": "Pasta inteira oculta pela GitVeil",
+  "Could not read the folder: {0}": "Não foi possível ler a pasta: {0}",
+  "\"{0}\" is not hidden by a folder that GitVeil manages.": "\"{0}\" não está oculto por uma pasta gerenciada pela GitVeil."
 }

@@ -17,6 +17,7 @@ import { ProtectedOperationUseCase } from '../application/usecases/protected-ope
 import { ReapplyDivergentUseCase } from '../application/usecases/reapply-divergent';
 import { RecoverTransactionUseCase } from '../application/usecases/recover-transaction';
 import { RemoveFilterUseCase } from '../application/usecases/remove-filter';
+import { RevealWithinDirectoryUseCase } from '../application/usecases/reveal-within-directory';
 import { RevertConflictedStashUseCase } from '../application/usecases/revert-conflicted-stash';
 import {
   SetEntrySuspendedUseCase,
@@ -44,6 +45,7 @@ export type GitVeilServices = {
   readonly reapplyDivergent: ReapplyDivergentUseCase;
   readonly addFilter: AddFilterUseCase;
   readonly removeFilter: RemoveFilterUseCase;
+  readonly revealWithinDirectory: RevealWithinDirectoryUseCase;
   readonly changeFilterType: ChangeFilterTypeUseCase;
   readonly setRepositoryFilters: SetRepositoryFiltersUseCase;
   readonly setEntrySuspended: SetEntrySuspendedUseCase;
@@ -94,6 +96,9 @@ export const createServices = (
     reapplyDivergent: new ReapplyDivergentUseCase(store, enforcer, inspection, journal, lock),
     addFilter,
     removeFilter: new RemoveFilterUseCase(store, enforcer, lock),
+    revealWithinDirectory: new RevealWithinDirectoryUseCase({
+      store, enforcer, inspection, files, ids, lock,
+    }),
     changeFilterType: new ChangeFilterTypeUseCase(store, enforcer, inspection, lock),
     setRepositoryFilters: new SetRepositoryFiltersUseCase(store, enforcer, lock),
     setEntrySuspended: new SetEntrySuspendedUseCase(store, enforcer, lock, mutation),

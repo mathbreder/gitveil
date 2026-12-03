@@ -36,6 +36,11 @@ export type FolderNode = {
   readonly children: readonly TreeNode[];
 };
 
+export type PlaceholderNode = {
+  readonly kind: 'placeholder';
+  readonly text: string;
+};
+
 export type MessageNode = {
   readonly kind: 'message';
   readonly text: string;
@@ -90,6 +95,7 @@ export type TreeNode =
   | ExternalNode
   | FolderNode
   | MessageNode
+  | PlaceholderNode
   | RecoveryActionNode
   | RecoveryNode
   | RepositoryNode;
@@ -139,6 +145,7 @@ export const recoveryActionsFor = (node: RecoveryNode): RecoveryActionNode[] => 
 
 type LeafSpec = {
   readonly path: string | undefined;
+  readonly directory: boolean;
   readonly label: string;
   readonly make: (label: string) => TreeNode;
 };
@@ -147,7 +154,11 @@ type FolderBucket = {
   readonly name: string;
   readonly path: string;
   readonly folders: Map<string, FolderBucket>;
-  readonly leaves: Array<{ readonly name: string; readonly make: (label: string) => TreeNode }>;
+  readonly leaves: Array<{
+    readonly name: string;
+    readonly directory: boolean;
+    readonly make: (label: string) => TreeNode;
+  }>;
 };
 
 const newBucket = (name: string, path: string): FolderBucket => ({
@@ -171,24 +182,32 @@ const insertLeaf = (root: FolderBucket, leaf: LeafSpec): void => {
     }
     current = next;
   }
-  current.leaves.push({ name, make: leaf.make });
+  current.leaves.push({ name, directory: leaf.directory, make: leaf.make });
 };
 
 const bucketNodes = (context: RepositoryContext, bucket: FolderBucket): TreeNode[] => {
-  const folders: TreeNode[] = [ ...bucket.folders.values() ]
-    .sort((left, right) => left.name.localeCompare(right.name))
-    .map((folder) => ({
+  const folders = [ ...bucket.folders.values() ].map((folder) => {
+    const node: FolderNode = {
       kind: 'folder',
       context,
       name: folder.name,
       path: folder.path,
       children: bucketNodes(context, folder),
-    }));
-  const leaves: TreeNode[] = [ ...bucket.leaves ]
-    .sort((left, right) => left.name.localeCompare(right.name))
-    .map((leaf) => leaf.make(leaf.name));
+    };
 
-  return [ ...folders, ...leaves ];
+    return { name: folder.name, directoryFirst: true, node };
+  });
+  const leaves = [ ...bucket.leaves ].map((leaf) => ({
+    name: leaf.name,
+    directoryFirst: leaf.directory,
+    node: leaf.make(leaf.name),
+  }));
+
+  return [ ...folders, ...leaves ]
+    .sort((left, right) =>
+      Number(right.directoryFirst) - Number(left.directoryFirst)
+      || left.name.localeCompare(right.name))
+    .map((item) => item.node);
 };
 
 export const buildHiddenChildren = (node: RepositoryNode, showExternal: boolean): TreeNode[] => {
@@ -197,12 +216,14 @@ export const buildHiddenChildren = (node: RepositoryNode, showExternal: boolean)
     : [ { kind: 'recovery', repository: node, recovery: node.snapshot.recovery } ];
   const entries: LeafSpec[] = node.snapshot.entries.map((inspected) => ({
     path: inspected.entry.target.kind === 'pattern' ? undefined : inspected.entry.target.path,
+    directory: inspected.entry.target.kind === 'directory',
     label: targetLabel(inspected.entry.target),
     make: (label): TreeNode => ({ kind: 'entry', context: node.context, inspected, label }),
   }));
   const externals: LeafSpec[] = FILTER_MECHANISMS.flatMap((mechanism) =>
     externalsFor(node.context, mechanism, node.snapshot, showExternal)).map((external) => ({
     path: external.mechanism === 'exclude' ? undefined : external.label,
+    directory: false,
     label: external.label,
     make: (label): TreeNode => ({ ...external, label }),
   }));

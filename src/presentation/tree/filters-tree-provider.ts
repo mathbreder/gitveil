@@ -57,6 +57,9 @@ class HiddenFilesView implements vscode.TreeDataProvider<TreeNode> {
     if (element.kind === 'folder') {
       return [ ...element.children ];
     }
+    if (element.kind === 'entry' && element.inspected.entry.target.kind === 'directory') {
+      return [ { kind: 'placeholder', text: vscode.l10n.t('Whole folder hidden by GitVeil') } ];
+    }
 
     return [];
   }

@@ -10,6 +10,9 @@ import { type ProtectedOperation } from '../../domain/protection';
 type DetailFormatter = (detail: string) => string;
 
 const USE_CASE_MESSAGES: Readonly<Record<UseCaseFailureCode, DetailFormatter>> = {
+  'listing-failed': (detail) => vscode.l10n.t('Could not read the folder: {0}', detail),
+  'not-covered': (detail) =>
+    vscode.l10n.t('"{0}" is not hidden by a folder that GitVeil manages.', detail),
   'duplicate-entry': (detail) => vscode.l10n.t('This path or pattern is already registered: {0}', detail),
   'entry-not-found': () => vscode.l10n.t('The filter entry no longer exists.'),
   'not-tracked': (detail) =>

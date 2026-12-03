@@ -12,7 +12,7 @@ import {
 import { registerRepositoryCommands } from './presentation/commands/repository-commands';
 import { watchFailedCheckouts } from './presentation/shared/built-in-git';
 import { errorText } from './presentation/shared/errors';
-import { publishHiddenPaths } from './presentation/shared/hidden-paths-context';
+import { publishMenuContext } from './presentation/shared/hidden-paths-context';
 import { candidateFolderPaths } from './presentation/shared/repository-discovery';
 import { readSettings } from './presentation/shared/settings';
 import { OpenEditorsSnapshot } from './presentation/shared/unsaved-editors';
@@ -66,9 +66,9 @@ export const activate = (context: vscode.ExtensionContext): void => {
     reapplyDivergent: services.reapplyDivergent,
     publishContext: async (nodes) => {
       try {
-        await publishHiddenPaths(services.inspection, nodes);
+        await publishMenuContext(services.inspection, nodes);
       } catch (error) {
-        log(`Could not publish hidden paths: ${errorText(error)}`);
+        log(`Could not publish menu context: ${errorText(error)}`);
       }
     },
     settings: readSettings,
@@ -111,7 +111,7 @@ export const activate = (context: vscode.ExtensionContext): void => {
     }),
   );
 
-  const watcher = vscode.workspace.createFileSystemWatcher('**/.git/{index,info/exclude}');
+  const watcher = vscode.workspace.createFileSystemWatcher('**/{.git/index,.git/info/exclude,.gitignore}');
   let debounce: ReturnType<typeof setTimeout> | undefined;
   const scheduleRefresh = (): void => {
     if (!readSettings().autoRefresh) {

@@ -9,6 +9,7 @@ import {
   createFileTarget,
   createPatternTarget,
   type FilterTarget,
+  isInsideDirectory,
   targetKey,
   targetLabel,
 } from '../../domain/filter-target';
@@ -187,6 +188,14 @@ const confirmUnstage = async (
   return choice === unstageAndApply;
 };
 
+const refusedResult = (label: string, reason: 'conflict' | 'ignored'): HideResult =>
+  reason === 'ignored'
+    ? { kind: 'info', message: vscode.l10n.t('"{0}" is already ignored by .gitignore.', label) }
+    : {
+      kind: 'failed',
+      message: vscode.l10n.t('Resolve the merge conflict in "{0}" before hiding it.', label),
+    };
+
 const toHideResult = (label: string, outcome: HideOutcome): HideResult => {
   switch (outcome.kind) {
     case 'hidden':
@@ -199,12 +208,7 @@ const toHideResult = (label: string, outcome: HideOutcome): HideResult => {
         message: vscode.l10n.t('"{0}" is already hidden by the folder "{1}".', label, outcome.by),
       };
     case 'refused':
-      return outcome.reason === 'ignored'
-        ? { kind: 'info', message: vscode.l10n.t('"{0}" is already ignored by .gitignore.', label) }
-        : {
-          kind: 'failed',
-          message: vscode.l10n.t('Resolve the merge conflict in "{0}" before hiding it.', label),
-        };
+      return refusedResult(label, outcome.reason);
     case 'git-failed':
       return {
         kind: 'failed',
@@ -395,10 +399,56 @@ export const addPattern = async (deps: CommandDeps): Promise<void> => {
   await refreshTree(deps);
 };
 
+const revealInsideDirectory = async (
+  deps: CommandDeps,
+  args: readonly unknown[],
+): Promise<boolean> => {
+  const resolution = await resolveArguments(deps, args);
+  const directories = deps.tree.repositoryNodes().flatMap((node) =>
+    node.snapshot.entries.flatMap(({ entry }) =>
+      entry.target.kind === 'directory'
+        ? [ { root: node.context.root, directory: entry.target.path, entryId: entry.id } ]
+        : []));
+  let matched = false;
+  let revealed = 0;
+  for (const item of resolution.targets) {
+    if (item.target.kind !== 'file') {
+      continue;
+    }
+    const path = item.target.path;
+    const cover = directories.find(
+      (candidate) =>
+        candidate.root === item.context.root && isInsideDirectory(candidate.directory, path),
+    );
+    if (cover === undefined) {
+      continue;
+    }
+    matched = true;
+    const outcome = await deps.services.revealWithinDirectory.execute({
+      context: item.context,
+      entryId: cover.entryId,
+      path,
+    });
+    if (outcome.ok) {
+      revealed += 1;
+    } else {
+      reportFailure(useCaseFailureMessage(outcome.error));
+    }
+  }
+  if (revealed > 0) {
+    notifyInfo(deps, vscode.l10n.t('{0} item(s) revealed. Files were not changed.', revealed));
+    await refreshTree(deps);
+  }
+
+  return matched;
+};
+
 export const revealFile = async (deps: CommandDeps, args: readonly unknown[]): Promise<void> => {
   const references = await resolveEntry(deps, args);
   if (references.length === 0) {
-    reportFailure(vscode.l10n.t('The selected item is not hidden by GitVeil.'));
+    if (!(await revealInsideDirectory(deps, args))) {
+      reportFailure(vscode.l10n.t('The selected item is not hidden by GitVeil.'));
+    }
 
     return;
   }

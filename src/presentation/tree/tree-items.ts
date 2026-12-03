@@ -12,6 +12,7 @@ import {
   type ExternalNode,
   type FolderNode,
   type MessageNode,
+  type PlaceholderNode,
   type RecoveryActionNode,
   type RecoveryNode,
   type RepositoryNode,
@@ -86,14 +87,17 @@ const entryItem = (node: EntryNode): vscode.TreeItem => {
   const presentation = entryStatusPresentation(inspected.status, inspected.managedByExtension);
   const label = node.label;
   const fullPath = targetLabel(inspected.entry.target);
-  const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.None);
+  const isFolder = inspected.entry.target.kind === 'directory';
+  const item = new vscode.TreeItem(
+    label,
+    isFolder ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None,
+  );
   item.description = `${statusDescription(inspected.status)} · ${mechanismSummary(inspected.entry)}`;
   const lines = [ `**${fullPath}**`, presentation.label, mechanismTooltip(inspected.entry.mechanism) ];
   if (inspected.entry.lastError !== undefined) {
     lines.push(vscode.l10n.t('Last error: {0}', inspected.entry.lastError));
   }
   item.tooltip = new vscode.MarkdownString(lines.join('\n\n'));
-  const isFolder = inspected.entry.target.kind === 'directory';
   item.iconPath = new vscode.ThemeIcon(
     isFolder ? 'folder' : presentation.icon,
     presentation.color === undefined ? undefined : new vscode.ThemeColor(presentation.color),
@@ -201,6 +205,13 @@ const recoveryActionItem = (node: RecoveryActionNode): vscode.TreeItem => {
   }
 };
 
+const placeholderItem = (node: PlaceholderNode): vscode.TreeItem => {
+  const item = new vscode.TreeItem(node.text, vscode.TreeItemCollapsibleState.None);
+  item.iconPath = new vscode.ThemeIcon('file');
+
+  return item;
+};
+
 export const toTreeItem = (node: TreeNode): vscode.TreeItem => {
   switch (node.kind) {
     case 'repository':
@@ -213,6 +224,8 @@ export const toTreeItem = (node: TreeNode): vscode.TreeItem => {
       return folderItem(node);
     case 'message':
       return messageItem(node);
+    case 'placeholder':
+      return placeholderItem(node);
     case 'recovery':
       return recoveryItem(node);
     case 'recovery-action':

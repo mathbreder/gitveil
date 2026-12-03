@@ -4,6 +4,8 @@ import { type GitFailure, type GitFailureCode } from '../types';
 export type UseCaseFailureCode =
   | 'backup-failed'
   | 'conflicts-present'
+  | 'listing-failed'
+  | 'not-covered'
   | 'nothing-to-do'
   | 'operation-in-progress'
   | 'transaction-pending'
