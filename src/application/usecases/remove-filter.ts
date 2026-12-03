@@ -1,4 +1,4 @@
-import { findEntry, removeEntry, updateEntry } from '../../domain/repository-filters';
+import { findEntry, ownershipPatch, removeEntry, updateEntry } from '../../domain/repository-filters';
 import { err, ok, type Result } from '../../domain/result';
 import { type FilterEnforcer } from '../services/filter-enforcer';
 import { type RepositoryLock } from '../services/repository-lock';
@@ -29,10 +29,7 @@ export class RemoveFilterUseCase {
       }
       const released = await this.enforcer.release(input.context, entry);
       if (released.failure !== undefined) {
-        const kept = updateEntry(state, entry.id, {
-          lastError: released.failure,
-          ownsRestriction: released.entry.ownsRestriction,
-        });
+        const kept = updateEntry(state, entry.id, ownershipPatch(released.entry));
         if (kept.ok) {
           await this.store.save(input.context, document, kept.value);
         }

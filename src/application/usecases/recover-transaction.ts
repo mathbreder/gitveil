@@ -1,11 +1,25 @@
-import { advanceTransaction, stashMarkerFor, type Transaction } from '../../domain/transaction';
+import { restrictedPathsOf } from '../../domain/filter-entry';
+import { type UnmigratedRename } from '../../domain/rename-plan';
+import {
+  type ReleasedFlag,
+  stashMarkerFor,
+  type Transaction,
+  transactionAt,
+} from '../../domain/transaction';
 import { type GitInspectionPort, type GitMutationPort } from '../ports/git';
-import { type JournalPort } from '../ports/storage';
+import { type FileSystemPort, type JournalPort } from '../ports/storage';
+import { type BackupRestorer } from '../services/backup-restorer';
+import { fingerprintConflicts, hasConflictMarkers } from '../services/conflict-fingerprints';
+import { type MechanismReconciler } from '../services/mechanism-reconciler';
+import { type RenameMigrator } from '../services/rename-migrator';
 import { type RepositoryLock } from '../services/repository-lock';
-import { restoreFlags } from '../services/temporary-flags';
+import { type RepositoryStore } from '../services/repository-store';
+import { type StashApplication, type StashApplier } from '../services/stash-application';
+import { findStashCollisions } from '../services/stash-collisions';
+import { releaseFlags, restoreFlags } from '../services/temporary-flags';
 import { type RepositoryContext } from '../types';
 
-import { type BlockedReason } from './protected-operation';
+import { type BlockedReason, type RecoveryPending } from './protected-operation';
 
 export type RecoveryOutcome =
   | { readonly kind: 'blocked'; readonly reason: BlockedReason; readonly detail: string }
@@ -14,16 +28,18 @@ export type RecoveryOutcome =
   | { readonly kind: 'none' }
   | {
     readonly kind: 'recovered';
-    readonly stashMarker: string | undefined;
     readonly warning: string | undefined;
+    readonly recoveryPending: RecoveryPending | undefined;
+    readonly unmigratedRenames: readonly UnmigratedRename[];
+    readonly localPrevailed: readonly string[];
   };
 
 type StashStep =
   | Extract<RecoveryOutcome, { kind: 'conflicts' | 'failed' }>
   | {
     readonly kind: 'ready';
-    readonly stashMarker: string | undefined;
     readonly warning: string | undefined;
+    readonly localPrevailed: readonly string[];
   };
 
 export type RecoveryDeps = {
@@ -31,6 +47,12 @@ export type RecoveryDeps = {
   readonly mutation: GitMutationPort;
   readonly journal: JournalPort;
   readonly lock: RepositoryLock;
+  readonly store: RepositoryStore;
+  readonly files: FileSystemPort;
+  readonly reconciler: MechanismReconciler;
+  readonly backups: BackupRestorer;
+  readonly renames: RenameMigrator;
+  readonly stashes: StashApplier;
 };
 
 export class RecoverTransactionUseCase {
@@ -58,48 +80,138 @@ export class RecoverTransactionUseCase {
     if (stash.kind !== 'ready') {
       return stash;
     }
-    const restored = await restoreFlags(this.deps.mutation, context, transaction.releasedFlags);
+    const restored = await restoreFlags(
+      this.deps.mutation,
+      context,
+      await this.stillTracked(context, transaction.releasedFlags),
+    );
     if (!restored.ok) {
       return { kind: 'failed', detail: restored.error.message };
     }
-    await this.deps.journal.clear(context);
+    const pending = await this.deps.backups.restore(
+      context,
+      transaction.id,
+      transaction.backupPaths,
+    );
+    const unmigratedRenames = await this.reconcileMechanisms(context, transaction.baseHead);
+    if (pending.length > 0) {
+      await this.deps.journal.write(context, transactionAt(transaction, 'flags-restored'));
+    } else {
+      await this.deps.journal.clear(context);
+    }
 
-    return { kind: 'recovered', stashMarker: stash.stashMarker, warning: stash.warning };
+    const recoveryPending: RecoveryPending | undefined = pending.length > 0
+      ? {
+        backupDirectory: this.deps.files.backupDirectory(context, transaction.id),
+        paths: pending,
+      }
+      : undefined;
+
+    return {
+      kind: 'recovered',
+      warning: stash.warning,
+      recoveryPending,
+      unmigratedRenames,
+      localPrevailed: stash.localPrevailed,
+    };
   }
 
   private async restoreStash(
     context: RepositoryContext,
     transaction: Transaction,
   ): Promise<StashStep> {
-    const marker = stashMarkerFor(transaction.id);
     if (transaction.stashCommit === undefined) {
-      return { kind: 'ready', stashMarker: undefined, warning: undefined };
+      return { kind: 'ready', warning: undefined, localPrevailed: [] };
     }
     if (transaction.conflictedPaths.length > 0) {
-      return { kind: 'ready', stashMarker: marker, warning: undefined };
+      return this.dropResolvedStash(context, transaction);
     }
     if (transaction.stage === 'stash-restored' || transaction.stage === 'flags-restored') {
-      return { kind: 'ready', stashMarker: undefined, warning: undefined };
+      return { kind: 'ready', warning: undefined, localPrevailed: [] };
     }
+    const marker = stashMarkerFor(transaction.id);
     const commit = await this.deps.mutation.findStashCommit(context.root, marker);
     if (commit === undefined) {
       return { kind: 'failed', detail: marker };
     }
-    const applied = await this.deps.mutation.applyStash(context.root, commit);
-    if (!applied.ok) {
-      return { kind: 'failed', detail: applied.error.message };
+    const collisions = await findStashCollisions(this.deps.inspection, context, commit);
+    if (collisions.length > 0) {
+      return { kind: 'failed', detail: `path-collision: ${collisions.join(', ')}` };
     }
-    if (applied.value.status === 'conflict') {
-      await this.markConflict(context, transaction, applied.value.conflictedPaths);
+    const released = await releaseFlags(
+      this.deps.mutation,
+      context,
+      await this.stillTracked(context, transaction.releasedFlags),
+    );
+    if (released.failure !== undefined) {
+      return { kind: 'failed', detail: released.failure.message };
+    }
+    const managed = await this.managedPaths(context);
+    const application = await this.deps.stashes.apply(context, commit, managed);
 
-      return { kind: 'conflicts', conflictedPaths: applied.value.conflictedPaths };
+    return this.finishStashApply(context, transaction, commit, application);
+  }
+
+  private async managedPaths(context: RepositoryContext): Promise<ReadonlySet<string>> {
+    const document = await this.deps.store.loadDocument(context);
+    const state = this.deps.store.stateFor(document, context.root);
+
+    return new Set<string>(restrictedPathsOf(state.entries));
+  }
+
+  private async finishStashApply(
+    context: RepositoryContext,
+    transaction: Transaction,
+    commit: string,
+    application: StashApplication,
+  ): Promise<StashStep> {
+    if (application.kind === 'failed') {
+      return { kind: 'failed', detail: application.detail };
     }
+    if (application.kind === 'conflicts') {
+      await this.markConflict(context, transaction, application.conflictedPaths);
+
+      return { kind: 'conflicts', conflictedPaths: application.conflictedPaths };
+    }
+    await this.deps.journal.write(context, transactionAt(transaction, 'stash-restored'));
+
+    return this.dropApplied(context, commit, application.localPrevailed);
+  }
+
+  private async dropResolvedStash(
+    context: RepositoryContext,
+    transaction: Transaction,
+  ): Promise<StashStep> {
+    const unverified: string[] = [];
+    for (const path of transaction.conflictedPaths) {
+      const text = await this.deps.files.readText(context, path);
+      if (text === undefined || hasConflictMarkers(text)) {
+        unverified.push(path);
+      }
+    }
+    if (unverified.length > 0) {
+      return { kind: 'conflicts', conflictedPaths: unverified };
+    }
+    const marker = stashMarkerFor(transaction.id);
+    const commit = await this.deps.mutation.findStashCommit(context.root, marker);
+    if (commit === undefined) {
+      return { kind: 'ready', warning: undefined, localPrevailed: [] };
+    }
+
+    return this.dropApplied(context, commit, []);
+  }
+
+  private async dropApplied(
+    context: RepositoryContext,
+    commit: string,
+    localPrevailed: readonly string[],
+  ): Promise<StashStep> {
     const dropped = await this.deps.mutation.dropStash(context.root, commit);
 
     return {
       kind: 'ready',
-      stashMarker: undefined,
       warning: dropped.ok ? undefined : dropped.error.message,
+      localPrevailed,
     };
   }
 
@@ -108,9 +220,39 @@ export class RecoverTransactionUseCase {
     transaction: Transaction,
     conflictedPaths: readonly string[],
   ): Promise<void> {
-    const result = advanceTransaction(transaction, 'needs-recovery', { conflictedPaths });
-    if (result.ok) {
-      await this.deps.journal.write(context, result.value);
+    const conflictFingerprints = await fingerprintConflicts(
+      this.deps.inspection,
+      context,
+      conflictedPaths,
+    );
+    const next = transactionAt(transaction, 'needs-recovery', { conflictedPaths, conflictFingerprints });
+    await this.deps.journal.write(context, next);
+  }
+
+  private async stillTracked(
+    context: RepositoryContext,
+    flags: readonly ReleasedFlag[],
+  ): Promise<readonly ReleasedFlag[]> {
+    const snapshot = await this.deps.inspection.readIndexFlags(
+      context.root,
+      flags.map((flag) => flag.path),
+    );
+
+    return flags.filter((flag) => snapshot.get(flag.path)?.tracked === true);
+  }
+
+  private async reconcileMechanisms(
+    context: RepositoryContext,
+    baseHead: string | undefined,
+  ): Promise<readonly UnmigratedRename[]> {
+    const document = await this.deps.store.loadDocument(context);
+    const state = this.deps.store.stateFor(document, context.root);
+    const migrated = await this.deps.renames.migrate(context, state, baseHead);
+    const next = await this.deps.reconciler.reconcile(context, migrated.state);
+    if (next !== state) {
+      await this.deps.store.save(context, document, next);
     }
+
+    return migrated.unmigrated;
   }
 }

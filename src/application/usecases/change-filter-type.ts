@@ -1,5 +1,5 @@
 import { type FilterEntry, type FilterMechanism } from '../../domain/filter-entry';
-import { changeMechanism, findEntry, updateEntry } from '../../domain/repository-filters';
+import { changeMechanism, findEntry, ownershipPatch, updateEntry } from '../../domain/repository-filters';
 import { err, ok, type Result } from '../../domain/result';
 import { type GitInspectionPort } from '../ports/git';
 import { type FilterEnforcer } from '../services/filter-enforcer';
@@ -41,13 +41,13 @@ export class ChangeFilterTypeUseCase {
       if (!eligible.ok) {
         return err(eligible.error);
       }
-      const released = await this.enforcer.release(input.context, current);
-      if (released.failure !== undefined) {
-        return err(useCaseFailure('git-failed', released.failure));
-      }
       const changed = changeMechanism(state, current.id, input.mechanism);
       if (!changed.ok) {
         return err(fromDomain(changed.error));
+      }
+      const released = await this.enforcer.release(input.context, current);
+      if (released.failure !== undefined) {
+        return err(useCaseFailure('git-failed', released.failure));
       }
       const target = findEntry(changed.value, current.id);
       if (target === undefined) {
@@ -57,10 +57,7 @@ export class ChangeFilterTypeUseCase {
       const outcome = shouldApply
         ? await this.enforcer.apply(input.context, target)
         : { entry: target, failure: undefined };
-      const updated = updateEntry(changed.value, current.id, {
-        ownsRestriction: outcome.entry.ownsRestriction,
-        lastError: outcome.entry.lastError,
-      });
+      const updated = updateEntry(changed.value, current.id, ownershipPatch(outcome.entry));
       if (!updated.ok) {
         return err(fromDomain(updated.error));
       }

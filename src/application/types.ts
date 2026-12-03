@@ -43,8 +43,6 @@ export type ObservedFilterState = {
   readonly failure?: string;
 };
 
-export type ProtectedDecision = 'cancel' | 'continue' | 'stash';
-
 export type ProtectedPathSet = {
   readonly tracked: readonly RelativePath[];
   readonly untracked: readonly RelativePath[];

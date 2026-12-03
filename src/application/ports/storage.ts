@@ -20,9 +20,22 @@ export type ExcludeFilePort = {
 
 export type FileSystemPort = {
   exists(context: RepositoryContext, relativePath: string): Promise<boolean>;
+  readText(context: RepositoryContext, relativePath: string): Promise<string | undefined>;
   backupFiles(
     context: RepositoryContext,
     transactionId: string,
     relativePaths: readonly string[],
   ): Promise<Result<number, GitFailure>>;
+  backupDirectory(context: RepositoryContext, transactionId: string): string;
+  backupMatches(
+    context: RepositoryContext,
+    transactionId: string,
+    relativePath: string,
+  ): Promise<boolean>;
+  restoreBackup(
+    context: RepositoryContext,
+    transactionId: string,
+    relativePath: string,
+  ): Promise<Result<void, GitFailure>>;
+  discardBackups(context: RepositoryContext, transactionId: string): Promise<void>;
 };

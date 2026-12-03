@@ -1,6 +1,6 @@
 import { type FilterEntry, type FilterMechanism } from '../../domain/filter-entry';
 import { type FilterTarget } from '../../domain/filter-target';
-import { addEntry, findEntry, updateEntry } from '../../domain/repository-filters';
+import { addEntry, findEntry, ownershipPatch, updateEntry } from '../../domain/repository-filters';
 import { err, ok, type Result } from '../../domain/result';
 import { type GitInspectionPort } from '../ports/git';
 import { type IdGeneratorPort } from '../ports/interaction';
@@ -58,10 +58,7 @@ export class AddFilterUseCase {
       const outcome = state.enabled
         ? await this.enforcer.apply(input.context, candidate)
         : { entry: candidate, failure: undefined };
-      const updated = updateEntry(added.value, id, {
-        ownsRestriction: outcome.entry.ownsRestriction,
-        lastError: outcome.entry.lastError,
-      });
+      const updated = updateEntry(added.value, id, ownershipPatch(outcome.entry));
       if (!updated.ok) {
         return err(fromDomain(updated.error));
       }

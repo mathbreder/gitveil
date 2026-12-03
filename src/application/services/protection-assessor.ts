@@ -1,4 +1,4 @@
-import { type FilterEntry } from '../../domain/filter-entry';
+import { type FilterEntry, restrictedPathsOf } from '../../domain/filter-entry';
 import {
   type InProgressOperation,
   type ProtectionAssessment,
@@ -62,14 +62,6 @@ const collectStatus = (
   }
 };
 
-const fileEntryPath = (entry: FilterEntry): RelativePath => {
-  if (entry.target.kind !== 'file') {
-    throw new TypeError('file target expected');
-  }
-
-  return entry.target.path;
-};
-
 const isHidden = (snapshot: IndexFlagSnapshot | undefined): boolean =>
   snapshot !== undefined && (snapshot.skipWorktree || snapshot.assumeUnchanged);
 
@@ -106,8 +98,7 @@ export class ProtectionAssessor {
     inProgress: readonly InProgressOperation[],
     conflictedPaths: readonly string[],
   ): Promise<ProtectionReport> {
-    const fileEntries = state.entries.filter((entry) => entry.target.kind === 'file');
-    const filePaths = fileEntries.map((entry) => fileEntryPath(entry));
+    const filePaths = restrictedPathsOf(state.entries);
     const flagged = await this.inspection.readIndexFlags(context.root, filePaths);
     const collector = createCollector();
 
@@ -121,13 +112,8 @@ export class ProtectionAssessor {
       collectStatus(collector, entry.path, entry.index, entry.worktree);
     }
 
-    for (const path of await this.inspection.readStagedPaths(context.root)) {
-      collector.add(path, 'staged-change');
-    }
-
     const dirty = new Set(this.editor.listDirtyFiles(context.root));
-    for (const entry of fileEntries) {
-      const path = fileEntryPath(entry);
+    for (const path of filePaths) {
       if (dirty.has(path)) {
         collector.add(path, 'unsaved-editor');
       }
