@@ -3,8 +3,17 @@
   "displayName": "GitVeil",
   "description": "Manage local Git filters (info/exclude, skip-worktree and assume-unchanged) from a sidebar, with protected Pull and Checkout operations.",
   "version": "0.0.1",
-  "publisher": "mathbreder",
   "private": true,
+  "license": "MIT",
+  "homepage": "https://github.com/mathbreder/gitveil",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mathbreder/gitveil.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mathbreder/gitveil/issues"
+  },
+  "publisher": "mathbreder",
   "main": "./out/extension.js",
   "icon": "media/icon.png",
   "engines": {
@@ -449,7 +458,7 @@
     "test:coverage": "vitest run --coverage",
     "l10n:extract": "vscode-l10n-dev export --outDir l10n \"src/**/*.ts\"",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build",
-    "package": "pnpm run build && vsce package --no-dependencies --skip-license --allow-missing-repository --out gitveil.vsix"
+    "package": "pnpm run build && vsce package --no-dependencies --out gitveil.vsix"
   },
   "packageManager": "pnpm@10.28.0",
   "devDependencies": {
