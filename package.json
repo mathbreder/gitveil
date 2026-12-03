@@ -42,31 +42,22 @@
     "views": {
       "gitveil": [
         {
-          "id": "gitveil.exclude",
-          "name": "%gitveil.view.exclude%"
-        },
-        {
-          "id": "gitveil.skipWorktree",
-          "name": "%gitveil.view.skipWorktree%"
-        },
-        {
-          "id": "gitveil.assumeUnchanged",
-          "name": "%gitveil.view.assumeUnchanged%"
+          "id": "gitveil.hiddenFiles",
+          "name": "%gitveil.view.hiddenFiles%"
         }
       ]
     },
-    "submenus": [
-      {
-        "id": "gitveil.filtersMenu",
-        "label": "%gitveil.menu.submenu%",
-        "icon": "$(eye-closed)"
-      }
-    ],
     "commands": [
       {
         "command": "gitveil.refresh",
         "title": "%gitveil.command.refresh%",
         "icon": "$(refresh)",
+        "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.checkoutBranch",
+        "title": "%gitveil.command.checkoutBranch%",
+        "icon": "$(shield)",
         "category": "GitVeil"
       },
       {
@@ -91,12 +82,6 @@
         "command": "gitveil.addToSkipWorktree",
         "title": "%gitveil.command.addToSkipWorktree%",
         "icon": "$(eye-closed)",
-        "category": "GitVeil"
-      },
-      {
-        "command": "gitveil.addToAssumeUnchanged",
-        "title": "%gitveil.command.addToAssumeUnchanged%",
-        "icon": "$(lock)",
         "category": "GitVeil"
       },
       {
@@ -166,153 +151,197 @@
         "category": "GitVeil"
       },
       {
+        "command": "gitveil.revertConflictedStash",
+        "title": "%gitveil.command.revertConflictedStash%",
+        "icon": "$(discard)",
+        "category": "GitVeil"
+      },
+      {
         "command": "gitveil.recoverTransaction",
         "title": "%gitveil.command.recoverTransaction%",
         "icon": "$(history)",
         "category": "GitVeil"
+      },
+      {
+        "command": "gitveil.hideFile",
+        "title": "%gitveil.command.hideFile%",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "gitveil.revealFile",
+        "title": "%gitveil.command.revealFile%",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "gitveil.hideFolder",
+        "title": "%gitveil.command.hideFolder%",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "gitveil.revealFolder",
+        "title": "%gitveil.command.revealFolder%",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "gitveil.revealAll",
+        "title": "%gitveil.command.revealAll%",
+        "icon": "$(eye)",
+        "category": "GitVeil"
       }
     ],
     "menus": {
-      "gitveil.filtersMenu": [
-        {
-          "command": "gitveil.addToExclude",
-          "group": "1_add@1"
-        },
-        {
-          "command": "gitveil.addToSkipWorktree",
-          "group": "1_add@2"
-        },
-        {
-          "command": "gitveil.addToAssumeUnchanged",
-          "group": "1_add@3"
-        },
-        {
-          "command": "gitveil.removeFilter",
-          "group": "2_manage@1"
-        },
-        {
-          "command": "gitveil.changeFilterType",
-          "group": "2_manage@2"
-        },
-        {
-          "command": "gitveil.showFilterStatus",
-          "group": "3_info@1"
-        }
-      ],
       "scm/resourceState/context": [
         {
-          "submenu": "gitveil.filtersMenu",
+          "command": "gitveil.hideFile",
+          "when": "resourcePath not in gitveil.hiddenPaths",
           "group": "9_gitveil@1"
+        },
+        {
+          "command": "gitveil.revealFile",
+          "when": "resourcePath in gitveil.hiddenPaths",
+          "group": "9_gitveil@2"
         }
       ],
       "explorer/context": [
         {
-          "submenu": "gitveil.filtersMenu",
+          "command": "gitveil.hideFile",
+          "when": "!explorerResourceIsFolder && resourcePath not in gitveil.hiddenPaths",
           "group": "9_gitveil@1"
+        },
+        {
+          "command": "gitveil.revealFile",
+          "when": "!explorerResourceIsFolder && resourcePath in gitveil.hiddenPaths",
+          "group": "9_gitveil@2"
+        },
+        {
+          "command": "gitveil.hideFolder",
+          "when": "explorerResourceIsFolder && resourcePath not in gitveil.hiddenPaths",
+          "group": "9_gitveil@3"
+        },
+        {
+          "command": "gitveil.revealFolder",
+          "when": "explorerResourceIsFolder && resourcePath in gitveil.hiddenPaths",
+          "group": "9_gitveil@4"
         }
       ],
       "editor/context": [
         {
-          "submenu": "gitveil.filtersMenu",
+          "command": "gitveil.hideFile",
+          "when": "resourcePath not in gitveil.hiddenPaths",
           "group": "9_gitveil@1"
+        },
+        {
+          "command": "gitveil.revealFile",
+          "when": "resourcePath in gitveil.hiddenPaths",
+          "group": "9_gitveil@2"
         }
       ],
       "editor/title/context": [
         {
-          "submenu": "gitveil.filtersMenu",
+          "command": "gitveil.hideFile",
+          "when": "resourcePath not in gitveil.hiddenPaths",
           "group": "9_gitveil@1"
+        },
+        {
+          "command": "gitveil.revealFile",
+          "when": "resourcePath in gitveil.hiddenPaths",
+          "group": "9_gitveil@2"
         }
       ],
       "view/title": [
         {
           "command": "gitveil.refresh",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/",
+          "when": "view == gitveil.hiddenFiles",
           "group": "navigation@1"
         },
         {
-          "command": "gitveil.addFiles",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/",
+          "command": "gitveil.hideFile",
+          "when": "view == gitveil.hiddenFiles",
           "group": "navigation@2"
         },
         {
           "command": "gitveil.addExcludePattern",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/",
+          "when": "view == gitveil.hiddenFiles",
           "group": "navigation@3"
+        },
+        {
+          "command": "gitveil.revealAll",
+          "when": "view == gitveil.hiddenFiles",
+          "group": "navigation@4"
         }
       ],
       "view/item/context": [
         {
           "command": "gitveil.enableRepositoryFilters",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem == gitveil.repository.suspended",
+          "when": "view == gitveil.hiddenFiles && viewItem == gitveil.repository.suspended",
           "group": "inline@1"
         },
         {
+          "command": "gitveil.checkoutBranch",
+          "when": "viewItem =~ /^gitlens:branch(?!.*\\+remote)/",
+          "group": "inline@2"
+        },
+        {
           "command": "gitveil.disableRepositoryFilters",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem == gitveil.repository.enabled",
+          "when": "view == gitveil.hiddenFiles && viewItem == gitveil.repository.enabled",
           "group": "inline@1"
         },
         {
           "command": "gitveil.protectedPull",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.repository/",
+          "when": "view == gitveil.hiddenFiles && viewItem =~ /^gitveil\\.repository/",
           "group": "1_protected@1"
         },
         {
           "command": "gitveil.protectedCheckout",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.repository/",
+          "when": "view == gitveil.hiddenFiles && viewItem =~ /^gitveil\\.repository/",
           "group": "1_protected@2"
         },
         {
           "command": "gitveil.protectedSwitchBranch",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.repository/",
+          "when": "view == gitveil.hiddenFiles && viewItem =~ /^gitveil\\.repository/",
           "group": "1_protected@3"
         },
         {
           "command": "gitveil.recoverTransaction",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.repository/",
+          "when": "view == gitveil.hiddenFiles && viewItem =~ /^gitveil\\.repository/",
           "group": "2_recover@1"
         },
         {
           "command": "gitveil.toggleItem",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
+          "when": "view == gitveil.hiddenFiles && viewItem =~ /^gitveil\\.entry/",
           "group": "inline@1"
         },
         {
           "command": "gitveil.openFile",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
+          "when": "view == gitveil.hiddenFiles && viewItem =~ /^gitveil\\.entry\\.(?!folder\\.)/",
           "group": "inline@2"
         },
         {
-          "command": "gitveil.removeFilter",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
+          "command": "gitveil.revealFile",
+          "when": "view == gitveil.hiddenFiles && viewItem =~ /^gitveil\\.entry\\.(?!folder\\.)/",
           "group": "inline@3"
         },
         {
-          "command": "gitveil.changeFilterType",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
-          "group": "1_manage@1"
+          "command": "gitveil.revealFolder",
+          "when": "view == gitveil.hiddenFiles && viewItem =~ /^gitveil\\.entry\\.folder\\./",
+          "group": "inline@3"
         },
         {
-          "command": "gitveil.openFile",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
-          "group": "2_open@1"
+          "command": "gitveil.revealFile",
+          "when": "view == gitveil.hiddenFiles && viewItem =~ /^gitveil\\.entry\\.(?!folder\\.)/",
+          "group": "1_reveal@1"
         },
         {
-          "command": "gitveil.revealInExplorer",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
-          "group": "2_open@2"
-        },
-        {
-          "command": "gitveil.removeFilter",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
-          "group": "3_remove@1"
-        },
-        {
-          "command": "gitveil.showFilterStatus",
-          "when": "view =~ /^gitveil\\.(exclude|skipWorktree|assumeUnchanged)$/ && viewItem =~ /^gitveil\\.entry/",
-          "group": "4_info@1"
+          "command": "gitveil.revealFolder",
+          "when": "view == gitveil.hiddenFiles && viewItem =~ /^gitveil\\.entry\\.folder\\./",
+          "group": "1_reveal@1"
         }
       ],
       "commandPalette": [
+        {
+          "command": "gitveil.checkoutBranch",
+          "when": "false"
+        },
         {
           "command": "gitveil.toggleItem",
           "when": "false"
@@ -342,7 +371,25 @@
           "when": "false"
         },
         {
-          "command": "gitveil.addToAssumeUnchanged",
+          "command": "gitveil.hideFile"
+        },
+        {
+          "command": "gitveil.revealAll"
+        },
+        {
+          "command": "gitveil.addFiles",
+          "when": "false"
+        },
+        {
+          "command": "gitveil.revealFile",
+          "when": "false"
+        },
+        {
+          "command": "gitveil.hideFolder",
+          "when": "false"
+        },
+        {
+          "command": "gitveil.revealFolder",
           "when": "false"
         }
       ]
@@ -354,11 +401,6 @@
           "type": "boolean",
           "default": true,
           "description": "%gitveil.config.enabled%"
-        },
-        "gitveil.confirmProtectedOperations": {
-          "type": "boolean",
-          "default": true,
-          "description": "%gitveil.config.confirmProtectedOperations%"
         },
         "gitveil.autoRefresh": {
           "type": "boolean",

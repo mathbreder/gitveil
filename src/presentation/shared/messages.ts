@@ -5,6 +5,7 @@ import {
   type BlockedReason,
   type FailureReason,
 } from '../../application/usecases/protected-operation';
+import { type ProtectedOperation } from '../../domain/protection';
 
 type DetailFormatter = (detail: string) => string;
 
@@ -54,10 +55,16 @@ const FAILURE_MESSAGES: Readonly<Record<FailureReason, DetailFormatter>> = {
   'backup-failed': (detail) =>
     vscode.l10n.t('Could not back up the protected files. Nothing was changed. {0}', detail),
   'git-failed': (detail) => vscode.l10n.t('Git reported an error: {0}', detail),
-  'operation-failed': (detail) => vscode.l10n.t('The Git operation failed: {0}', detail),
-  'stash-conflict': () =>
+  'path-collision': (detail) =>
     vscode.l10n.t(
-      'Your stashed changes conflict with the new state. The stash was kept; resolve the conflicts and run "Recover interrupted operation".',
+      'A file in your stash would collide with a folder or file in the new state: {0}. Nothing was overwritten; the stash was kept. Move or remove the conflicting item, then run "Recover interrupted operation".',
+      detail,
+    ),
+  'operation-failed': (detail) => vscode.l10n.t('The Git operation failed: {0}', detail),
+  'stash-conflict': (detail) =>
+    vscode.l10n.t(
+      'Your stashed changes conflict with the new state in: {0}. The stash was kept.',
+      detail,
     ),
   'recovery-required': (detail) =>
     vscode.l10n.t(
@@ -68,3 +75,14 @@ const FAILURE_MESSAGES: Readonly<Record<FailureReason, DetailFormatter>> = {
 
 export const failureReasonMessage = (reason: FailureReason, detail: string): string =>
   FAILURE_MESSAGES[reason](detail);
+
+export const operationTitle = (operation: ProtectedOperation): string => {
+  switch (operation.kind) {
+    case 'pull':
+      return vscode.l10n.t('Pull');
+    case 'checkout':
+      return vscode.l10n.t('Checkout {0}', operation.ref);
+    case 'switch-branch':
+      return vscode.l10n.t('Switch to branch {0}', operation.branch);
+  }
+};

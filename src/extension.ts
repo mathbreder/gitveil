@@ -1,21 +1,23 @@
 import * as vscode from 'vscode';
 
 import { createServices } from './composition/container';
-import { FILTER_MECHANISMS } from './domain/filter-entry';
 import { type CommandDeps } from './presentation/commands/command-context';
+import { offerProtectedSwitch } from './presentation/commands/failed-switch';
 import { registerFilterCommands } from './presentation/commands/filter-commands';
+import { registerGitLensBranchCommand } from './presentation/commands/gitlens-branch';
 import {
   recoverInterruptedOperation,
   registerProtectedCommands,
 } from './presentation/commands/protected-commands';
 import { registerRepositoryCommands } from './presentation/commands/repository-commands';
+import { watchFailedCheckouts } from './presentation/shared/built-in-git';
 import { errorText } from './presentation/shared/errors';
-import { VsCodeProtectionDialog } from './presentation/shared/protection-dialog';
+import { publishHiddenPaths } from './presentation/shared/hidden-paths-context';
 import { candidateFolderPaths } from './presentation/shared/repository-discovery';
 import { readSettings } from './presentation/shared/settings';
 import { OpenEditorsSnapshot } from './presentation/shared/unsaved-editors';
 import { FiltersTreeProvider } from './presentation/tree/filters-tree-provider';
-import { mechanismDescription, VIEW_IDS } from './presentation/tree/tree-items';
+import { HIDDEN_FILES_VIEW_ID, hiddenFilesDescription } from './presentation/tree/tree-items';
 import { type RepositoryNode } from './presentation/tree/tree-model';
 
 const REFRESH_DEBOUNCE_MS = 800;
@@ -51,13 +53,24 @@ const offerPendingRecoveries = async (deps: CommandDeps): Promise<void> => {
 };
 
 export const activate = (context: vscode.ExtensionContext): void => {
-  const services = createServices({
-    editor: new OpenEditorsSnapshot(),
-    decisions: new VsCodeProtectionDialog(readSettings),
-  });
+  const output = vscode.window.createOutputChannel('GitVeil');
+  context.subscriptions.push(output);
+  const log = (message: string): void => {
+    output.appendLine(`[${new Date().toLocaleTimeString()}] ${message}`);
+  };
+  log('GitVeil activated.');
+  const services = createServices({ editor: new OpenEditorsSnapshot() });
   const tree = new FiltersTreeProvider({
     inspection: services.inspection,
     inspect: services.inspect,
+    reapplyDivergent: services.reapplyDivergent,
+    publishContext: async (nodes) => {
+      try {
+        await publishHiddenPaths(services.inspection, nodes);
+      } catch (error) {
+        log(`Could not publish hidden paths: ${errorText(error)}`);
+      }
+    },
     settings: readSettings,
     candidates: candidateFolderPaths,
     noRepositoriesText: () => vscode.l10n.t('No Git repository was found in this workspace.'),
@@ -69,26 +82,26 @@ export const activate = (context: vscode.ExtensionContext): void => {
         branch,
         paths,
       ),
-    notifySwitchBlocked: (message) => {
-      if (readSettings().showNotifications) {
-        void vscode.window.showWarningMessage(message);
-      }
-    },
     readFailedText: (root, detail) => vscode.l10n.t('Could not read {0}: {1}', root, detail),
   });
-  for (const mechanism of FILTER_MECHANISMS) {
-    const view = vscode.window.createTreeView(VIEW_IDS[mechanism], {
-      treeDataProvider: tree.viewFor(mechanism),
-      showCollapseAll: true,
-    });
-    view.message = mechanismDescription(mechanism);
-    context.subscriptions.push(view);
-  }
+  const hiddenFilesView = vscode.window.createTreeView(HIDDEN_FILES_VIEW_ID, {
+    treeDataProvider: tree.viewProvider(),
+    showCollapseAll: true,
+  });
+  hiddenFilesView.message = hiddenFilesDescription();
+  context.subscriptions.push(hiddenFilesView);
 
-  const deps: CommandDeps = { services, tree, settings: readSettings };
+  const deps: CommandDeps = { services, tree, settings: readSettings, log };
   registerRepositoryCommands(context, deps);
   registerFilterCommands(context, deps);
   registerProtectedCommands(context, deps);
+  registerGitLensBranchCommand(context, deps);
+  watchFailedCheckouts(log, (root) => {
+    offerProtectedSwitch(deps, root).catch((error: unknown) =>
+      log(`Failed-checkout handler error: ${errorText(error)}`));
+  })
+    .then((disposables) => context.subscriptions.push(...disposables))
+    .catch((error: unknown) => log(`Could not watch Git checkouts: ${errorText(error)}`));
 
   context.subscriptions.push(
     vscode.window.onDidChangeWindowState((state) => {

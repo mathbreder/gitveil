@@ -4,7 +4,6 @@ import { FILTER_MECHANISMS, type FilterMechanism } from '../../domain/filter-ent
 
 export type GitVeilSettings = {
   readonly enabled: boolean;
-  readonly confirmProtectedOperations: boolean;
   readonly autoRefresh: boolean;
   readonly showNotifications: boolean;
   readonly defaultFilterType: FilterMechanism;
@@ -23,7 +22,6 @@ export const readSettings = (): GitVeilSettings => {
 
   return {
     enabled: configuration.get<boolean>('enabled', true),
-    confirmProtectedOperations: configuration.get<boolean>('confirmProtectedOperations', true),
     autoRefresh: configuration.get<boolean>('autoRefresh', true),
     showNotifications: configuration.get<boolean>('showNotifications', true),
     defaultFilterType: isMechanism(defaultFilterType) ? defaultFilterType : DEFAULT_MECHANISM,

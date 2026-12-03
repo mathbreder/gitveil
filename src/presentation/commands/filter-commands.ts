@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
 
 import { type RepositoryContext } from '../../application/types';
+import { type HideOutcome, type HideTarget } from '../../application/usecases/hide-file';
 import { type InspectedEntry } from '../../application/usecases/inspect-repository';
-import { FILTER_MECHANISMS, type FilterMechanism } from '../../domain/filter-entry';
+import { type FilterMechanism, SELECTABLE_MECHANISMS } from '../../domain/filter-entry';
 import {
   createDirectoryTarget,
   createFileTarget,
@@ -19,7 +20,6 @@ import { entryStatusPresentation, statusDescription } from '../tree/tree-status'
 import {
   absolutePathOf,
   type CommandDeps,
-  ensureRepositoriesLoaded,
   isEntryNode,
   notifyError,
   notifyInfo,
@@ -33,6 +33,11 @@ type EntryReference = {
   readonly context: RepositoryContext;
   readonly inspected: InspectedEntry;
 };
+
+type HideResult =
+  | { readonly kind: 'failed'; readonly message: string }
+  | { readonly kind: 'hidden' }
+  | { readonly kind: 'info'; readonly message: string };
 
 const entryFor = (
   deps: CommandDeps,
@@ -65,23 +70,6 @@ const refreshTree = (deps: CommandDeps): Promise<void> => refreshAfterChange(dep
 
 const reportFailure = (message: string): void => {
   notifyError(message);
-};
-
-const summarizeOutcome = (
-  deps: CommandDeps,
-  mechanism: FilterMechanism,
-  added: number,
-  failures: readonly string[],
-): void => {
-  if (added > 0) {
-    notifyInfo(
-      deps,
-      vscode.l10n.t('{0} item(s) registered in {1}.', added, mechanismTitle(mechanism)),
-    );
-  }
-  for (const failure of failures) {
-    reportFailure(failure);
-  }
 };
 
 export const addToMechanism = async (
@@ -122,7 +110,15 @@ export const addToMechanism = async (
       failures.push(useCaseFailureMessage(outcome.error));
     }
   }
-  summarizeOutcome(deps, mechanism, added, failures);
+  if (added > 0) {
+    notifyInfo(
+      deps,
+      vscode.l10n.t('{0} item(s) registered in {1}.', added, mechanismTitle(mechanism)),
+    );
+  }
+  for (const failure of failures) {
+    reportFailure(failure);
+  }
   await refreshTree(deps);
 };
 
@@ -132,20 +128,22 @@ const chooseMechanism = async (
   placeholder: string,
 ): Promise<FilterMechanism | undefined> => {
   const defaultMechanism = deps.settings().defaultFilterType;
-  const items = FILTER_MECHANISMS.filter((mechanism) => mechanism !== exclude).map((mechanism) => ({
-    label: mechanismTitle(mechanism),
-    ...(mechanism === defaultMechanism ? { description: vscode.l10n.t('default') } : {}),
-    detail: mechanismTooltip(mechanism),
-    mechanism,
-  }));
+  const items = SELECTABLE_MECHANISMS
+    .filter((mechanism) => mechanism !== exclude)
+    .map((mechanism) => ({
+      label: mechanismTitle(mechanism),
+      ...(mechanism === defaultMechanism ? { description: vscode.l10n.t('default') } : {}),
+      detail: mechanismTooltip(mechanism),
+      mechanism,
+    }));
   const picked = await vscode.window.showQuickPick(items, { placeHolder: placeholder });
 
   return picked?.mechanism;
 };
 
-const parseTypedTarget = (value: string, mechanism: FilterMechanism): FilterTarget | undefined => {
+const parseTypedTarget = (value: string): FilterTarget | undefined => {
   const isDirectory = value.endsWith('/') || value.endsWith('\\');
-  if (isDirectory && mechanism === 'exclude') {
+  if (isDirectory) {
     const directory = createDirectoryTarget(value);
 
     return directory.ok ? directory.value : undefined;
@@ -155,10 +153,146 @@ const parseTypedTarget = (value: string, mechanism: FilterMechanism): FilterTarg
   return file.ok ? file.value : undefined;
 };
 
-const validateRelativeInput = (value: string, mechanism: FilterMechanism): string | undefined =>
-  parseTypedTarget(value, mechanism) === undefined ? 'invalid' : undefined;
+const asHideTarget = (target: FilterTarget): HideTarget | undefined =>
+  target.kind === 'pattern' ? undefined : target;
 
-const addTypedPath = async (deps: CommandDeps, mechanism: FilterMechanism): Promise<void> => {
+type UnstageIntent = 'hide' | 'resume';
+
+const confirmUnstage = async (
+  label: string,
+  paths: readonly string[],
+  intent: UnstageIntent,
+): Promise<boolean> => {
+  const hideMessage = vscode.l10n.t(
+    '"{0}" has staged changes ({1} file(s): {2}). Remove them from the staging area and hide it? File contents stay unchanged.',
+    label,
+    paths.length,
+    paths.slice(0, 5).join(', '),
+  );
+  const resumeMessage = vscode.l10n.t(
+    '"{0}" has staged changes ({1} file(s): {2}). Remove them from the staging area and resume hiding it? File contents stay unchanged.',
+    label,
+    paths.length,
+    paths.slice(0, 5).join(', '),
+  );
+  const unstageAndApply = intent === 'hide'
+    ? vscode.l10n.t('Unstage and hide')
+    : vscode.l10n.t('Unstage and resume');
+  const choice = await vscode.window.showWarningMessage(
+    intent === 'hide' ? hideMessage : resumeMessage,
+    { modal: true },
+    unstageAndApply,
+  );
+
+  return choice === unstageAndApply;
+};
+
+const toHideResult = (label: string, outcome: HideOutcome): HideResult => {
+  switch (outcome.kind) {
+    case 'hidden':
+      return { kind: 'hidden' };
+    case 'already-hidden':
+      return { kind: 'info', message: vscode.l10n.t('"{0}" is already hidden.', label) };
+    case 'covered':
+      return {
+        kind: 'info',
+        message: vscode.l10n.t('"{0}" is already hidden by the folder "{1}".', label, outcome.by),
+      };
+    case 'refused':
+      return outcome.reason === 'ignored'
+        ? { kind: 'info', message: vscode.l10n.t('"{0}" is already ignored by .gitignore.', label) }
+        : {
+          kind: 'failed',
+          message: vscode.l10n.t('Resolve the merge conflict in "{0}" before hiding it.', label),
+        };
+    case 'git-failed':
+      return {
+        kind: 'failed',
+        message: vscode.l10n.t('Could not unstage "{0}": {1}', label, outcome.detail),
+      };
+    case 'not-applied':
+      return {
+        kind: 'failed',
+        message: vscode.l10n.t(
+          '"{0}" was registered but could not be applied: {1}',
+          label,
+          outcome.detail,
+        ),
+      };
+    case 'use-case-failed':
+      return { kind: 'failed', message: useCaseFailureMessage(outcome.failure) };
+    case 'needs-confirmation':
+      return {
+        kind: 'failed',
+        message: vscode.l10n.t('"{0}" could not be hidden. Try again.', label),
+      };
+  }
+};
+
+const hideOne = async (
+  deps: CommandDeps,
+  context: RepositoryContext,
+  target: FilterTarget,
+): Promise<HideResult> => {
+  const hideTarget = asHideTarget(target);
+  if (hideTarget === undefined) {
+    return {
+      kind: 'failed',
+      message: vscode.l10n.t('Patterns are not hidden here. Use "Add Exclude Pattern".'),
+    };
+  }
+  const label = targetLabel(hideTarget);
+  const first = await deps.services.hideFile.hide(context, hideTarget, { confirmUnstage: false });
+  if (first.kind !== 'needs-confirmation') {
+    return toHideResult(label, first);
+  }
+  if (!(await confirmUnstage(label, first.paths, 'hide'))) {
+    return { kind: 'info', message: vscode.l10n.t('"{0}" was not changed.', label) };
+  }
+
+  return toHideResult(
+    label,
+    await deps.services.hideFile.hide(context, hideTarget, { confirmUnstage: true }),
+  );
+};
+
+const reportHideResults = async (
+  deps: CommandDeps,
+  results: readonly HideResult[],
+): Promise<void> => {
+  const hidden = results.filter((result) => result.kind === 'hidden').length;
+  if (hidden > 0) {
+    notifyInfo(deps, vscode.l10n.t('{0} item(s) hidden. Files were not changed.', hidden));
+  }
+  for (const result of results) {
+    if (result.kind === 'info') {
+      notifyInfo(deps, result.message);
+    } else if (result.kind === 'failed') {
+      reportFailure(result.message);
+    }
+  }
+  await refreshTree(deps);
+};
+
+const hideTargets = async (deps: CommandDeps, args: readonly unknown[]): Promise<void> => {
+  const resolution = await resolveArguments(deps, args);
+  if (resolution.targets.length === 0) {
+    reportFailure(
+      resolution.outsideRepositories > 0
+        ? vscode.l10n.t('The selected item is outside any Git repository in this workspace.')
+        : vscode.l10n.t('No valid file was selected.'),
+    );
+
+    return;
+  }
+  const results: HideResult[] = [];
+  for (const item of resolution.targets) {
+    results.push(await hideOne(deps, item.context, item.target));
+  }
+  await reportHideResults(deps, results);
+};
+
+const hideTypedPath = async (deps: CommandDeps): Promise<void> => {
   const context = await pickRepository(deps, vscode.l10n.t('Choose the repository'));
   if (context === undefined) {
     reportFailure(vscode.l10n.t('No Git repository was found in this workspace.'));
@@ -167,42 +301,28 @@ const addTypedPath = async (deps: CommandDeps, mechanism: FilterMechanism): Prom
   }
   const relative = await vscode.window.showInputBox({
     prompt: vscode.l10n.t(
-      'Path relative to the repository root. End with / to target a directory (Exclude only).',
+      'Path relative to the repository root. End with / to hide a directory.',
     ),
     placeHolder: 'src/generated/output.json',
     validateInput: (value) =>
-      validateRelativeInput(value, mechanism) === undefined
-        ? undefined
-        : vscode.l10n.t('Invalid path.'),
+      parseTypedTarget(value) === undefined ? vscode.l10n.t('Invalid path.') : undefined,
   });
   if (relative === undefined) {
     return;
   }
-  const target = parseTypedTarget(relative, mechanism);
+  const target = parseTypedTarget(relative);
   if (target === undefined) {
     reportFailure(vscode.l10n.t('Invalid path.'));
 
     return;
   }
-  const outcome = await deps.services.addFilter.execute({ context, target, mechanism });
-  if (outcome.ok) {
-    notifyInfo(
-      deps,
-      vscode.l10n.t('"{0}" registered in {1}.', targetLabel(target), mechanismTitle(mechanism)),
-    );
-  } else {
-    reportFailure(useCaseFailureMessage(outcome.error));
-  }
-  await refreshTree(deps);
+  await reportHideResults(deps, [ await hideOne(deps, context, target) ]);
 };
 
-export const addFiles = async (deps: CommandDeps): Promise<void> => {
-  const mechanism = await chooseMechanism(
-    deps,
-    undefined,
-    vscode.l10n.t('Choose the filter mechanism'),
-  );
-  if (mechanism === undefined) {
+export const hideFiles = async (deps: CommandDeps, args: readonly unknown[]): Promise<void> => {
+  if (args.length > 0) {
+    await hideTargets(deps, args);
+
     return;
   }
   const source = await vscode.window.showQuickPick(
@@ -215,24 +335,24 @@ export const addFiles = async (deps: CommandDeps): Promise<void> => {
   if (source === undefined) {
     return;
   }
-  if (source.id === 'pick') {
-    const repositories = await ensureRepositoriesLoaded(deps);
-    const defaultUri =
-      repositories[0] === undefined ? undefined : vscode.Uri.file(repositories[0].context.root);
-    const uris = await vscode.window.showOpenDialog({
-      canSelectMany: true,
-      canSelectFiles: true,
-      canSelectFolders: mechanism === 'exclude',
-      openLabel: vscode.l10n.t('Add to Git Local Filters'),
-      ...(defaultUri === undefined ? {} : { defaultUri }),
-    });
-    if (uris !== undefined) {
-      await addToMechanism(deps, mechanism, [ uris ]);
-    }
+  if (source.id === 'type') {
+    await hideTypedPath(deps);
 
     return;
   }
-  await addTypedPath(deps, mechanism);
+  const repositories = deps.tree.repositoryNodes();
+  const defaultUri =
+    repositories[0] === undefined ? undefined : vscode.Uri.file(repositories[0].context.root);
+  const uris = await vscode.window.showOpenDialog({
+    canSelectMany: true,
+    canSelectFiles: true,
+    canSelectFolders: true,
+    openLabel: vscode.l10n.t('Hide with GitVeil'),
+    ...(defaultUri === undefined ? {} : { defaultUri }),
+  });
+  if (uris !== undefined) {
+    await hideTargets(deps, [ uris ]);
+  }
 };
 
 export const addPattern = async (deps: CommandDeps): Promise<void> => {
@@ -275,10 +395,10 @@ export const addPattern = async (deps: CommandDeps): Promise<void> => {
   await refreshTree(deps);
 };
 
-export const removeFilter = async (deps: CommandDeps, args: readonly unknown[]): Promise<void> => {
+export const revealFile = async (deps: CommandDeps, args: readonly unknown[]): Promise<void> => {
   const references = await resolveEntry(deps, args);
   if (references.length === 0) {
-    reportFailure(vscode.l10n.t('The selected item is not registered in Git Local Filters.'));
+    reportFailure(vscode.l10n.t('The selected item is not hidden by GitVeil.'));
 
     return;
   }
@@ -293,11 +413,44 @@ export const removeFilter = async (deps: CommandDeps, args: readonly unknown[]):
   }
   notifyInfo(
     deps,
-    vscode.l10n.t(
-      '{0} item(s) removed from Git Local Filters. Files were not changed.',
-      references.length,
-    ),
+    vscode.l10n.t('{0} item(s) revealed. Files were not changed.', references.length),
   );
+  await refreshTree(deps);
+};
+
+export const revealAll = async (deps: CommandDeps): Promise<void> => {
+  await deps.tree.refresh();
+  const nodes = deps.tree.repositoryNodes();
+  const total = nodes.reduce((sum, node) => sum + node.snapshot.entries.length, 0);
+  if (total === 0) {
+    notifyInfo(deps, vscode.l10n.t('There are no hidden files.'));
+
+    return;
+  }
+  const reveal = vscode.l10n.t('Reveal all');
+  const choice = await vscode.window.showWarningMessage(
+    vscode.l10n.t(
+      'Reveal all {0} hidden file(s)? GitVeil removes only its own rules and flags. No file content is changed.',
+      total,
+    ),
+    { modal: true },
+    reveal,
+  );
+  if (choice !== reveal) {
+    return;
+  }
+  for (const node of nodes) {
+    for (const item of node.snapshot.entries) {
+      const outcome = await deps.services.removeFilter.execute({
+        context: node.context,
+        entryId: item.entry.id,
+      });
+      if (!outcome.ok) {
+        reportFailure(useCaseFailureMessage(outcome.error));
+      }
+    }
+  }
+  notifyInfo(deps, vscode.l10n.t('{0} hidden file(s) revealed. Files were not changed.', total));
   await refreshTree(deps);
 };
 
@@ -307,7 +460,7 @@ export const changeFilterType = async (
 ): Promise<void> => {
   const [ reference ] = await resolveEntry(deps, args);
   if (reference === undefined) {
-    reportFailure(vscode.l10n.t('The selected item is not registered in Git Local Filters.'));
+    reportFailure(vscode.l10n.t('The selected item is not hidden by GitVeil.'));
 
     return;
   }
@@ -336,7 +489,7 @@ export const showFilterStatus = async (
 ): Promise<void> => {
   const [ reference ] = await resolveEntry(deps, args);
   if (reference === undefined) {
-    reportFailure(vscode.l10n.t('The selected item is not registered in Git Local Filters.'));
+    reportFailure(vscode.l10n.t('The selected item is not hidden by GitVeil.'));
 
     return;
   }
@@ -354,14 +507,54 @@ export const showFilterStatus = async (
   void vscode.window.showInformationMessage(message);
 };
 
+const resumeWithConfirmation = async (
+  deps: CommandDeps,
+  reference: { readonly context: RepositoryContext; readonly id: string; readonly label: string },
+): Promise<void> => {
+  const first = await deps.services.setEntrySuspended.execute(
+    reference.context,
+    reference.id,
+    false,
+  );
+  if (!first.ok) {
+    reportFailure(useCaseFailureMessage(first.error));
+
+    return;
+  }
+  if (first.value.kind === 'changed') {
+    return;
+  }
+  if (!(await confirmUnstage(reference.label, first.value.paths, 'resume'))) {
+    notifyInfo(deps, vscode.l10n.t('"{0}" was not changed.', reference.label));
+
+    return;
+  }
+  const confirmed = await deps.services.setEntrySuspended.execute(
+    reference.context,
+    reference.id,
+    false,
+    { confirmUnstage: true },
+  );
+  if (!confirmed.ok) {
+    reportFailure(useCaseFailureMessage(confirmed.error));
+  }
+};
+
 export const toggleItem = async (deps: CommandDeps, args: readonly unknown[]): Promise<void> => {
   const references = await resolveEntry(deps, args);
   for (const reference of references) {
-    const suspended = !reference.inspected.entry.suspended;
+    if (reference.inspected.entry.suspended) {
+      await resumeWithConfirmation(deps, {
+        context: reference.context,
+        id: reference.inspected.entry.id,
+        label: targetLabel(reference.inspected.entry.target),
+      });
+      continue;
+    }
     const outcome = await deps.services.setEntrySuspended.execute(
       reference.context,
       reference.inspected.entry.id,
-      suspended,
+      true,
     );
     if (!outcome.ok) {
       reportFailure(useCaseFailureMessage(outcome.error));
@@ -384,7 +577,7 @@ export const openFile = async (deps: CommandDeps, args: readonly unknown[]): Pro
   const references = await resolveEntry(deps, args);
   const [ first ] = references;
   if (first?.inspected.entry.target.kind !== 'file') {
-    reportFailure(vscode.l10n.t('Only registered files can be opened.'));
+    reportFailure(vscode.l10n.t('Only hidden files can be opened.'));
 
     return;
   }
@@ -403,7 +596,7 @@ export const revealInExplorer = async (
 ): Promise<void> => {
   const [ first ] = await resolveEntry(deps, args);
   if (first?.inspected.entry.target.kind !== 'file') {
-    reportFailure(vscode.l10n.t('Only registered files can be revealed.'));
+    reportFailure(vscode.l10n.t('Only hidden files can be revealed.'));
 
     return;
   }
@@ -415,15 +608,18 @@ export const registerFilterCommands = (
   context: vscode.ExtensionContext,
   deps: CommandDeps,
 ): void => {
-  registerCommand(context, 'gitveil.addFiles', () => addFiles(deps));
+  registerCommand(context, 'gitveil.hideFile', (...args) => hideFiles(deps, args));
+  registerCommand(context, 'gitveil.addFiles', (...args) => hideFiles(deps, args));
+  registerCommand(context, 'gitveil.revealFile', (...args) => revealFile(deps, args));
+  registerCommand(context, 'gitveil.hideFolder', (...args) => hideFiles(deps, args));
+  registerCommand(context, 'gitveil.revealFolder', (...args) => revealFile(deps, args));
+  registerCommand(context, 'gitveil.revealAll', () => revealAll(deps));
   registerCommand(context, 'gitveil.addExcludePattern', () => addPattern(deps));
   registerCommand(context, 'gitveil.addToExclude', (...args) =>
     addToMechanism(deps, 'exclude', args));
   registerCommand(context, 'gitveil.addToSkipWorktree', (...args) =>
     addToMechanism(deps, 'skip-worktree', args));
-  registerCommand(context, 'gitveil.addToAssumeUnchanged', (...args) =>
-    addToMechanism(deps, 'assume-unchanged', args));
-  registerCommand(context, 'gitveil.removeFilter', (...args) => removeFilter(deps, args));
+  registerCommand(context, 'gitveil.removeFilter', (...args) => revealFile(deps, args));
   registerCommand(context, 'gitveil.changeFilterType', (...args) => changeFilterType(deps, args));
   registerCommand(context, 'gitveil.showFilterStatus', (...args) => showFilterStatus(deps, args));
   registerCommand(context, 'gitveil.toggleItem', (...args) => toggleItem(deps, args));

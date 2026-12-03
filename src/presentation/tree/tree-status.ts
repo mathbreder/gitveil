@@ -33,7 +33,7 @@ export const entryStatusPresentation = (
         icon: 'warning',
         color: 'editorWarning.foreground',
         label: vscode.l10n.t(
-          'Differs from the real Git state. Refresh or re-enable to synchronize.',
+          'Differs from the real Git state. GitVeil reapplies it automatically when it can.',
         ),
       };
     case 'missing':
@@ -54,6 +54,14 @@ export const entryStatusPresentation = (
         color: 'errorForeground',
         label: vscode.l10n.t('Failed to apply to Git'),
       };
+    case 'recovery-pending':
+      return {
+        icon: 'history',
+        color: 'editorWarning.foreground',
+        label: vscode.l10n.t(
+          'Local content is waiting for recovery. Use the pending recovery entry of this repository.',
+        ),
+      };
   }
 };
 
@@ -71,5 +79,7 @@ export const statusDescription = (status: FilterStatus): string => {
       return vscode.l10n.t('untracked');
     case 'failed':
       return vscode.l10n.t('error');
+    case 'recovery-pending':
+      return vscode.l10n.t('recovery pending');
   }
 };

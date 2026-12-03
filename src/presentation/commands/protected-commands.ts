@@ -3,11 +3,12 @@ import * as vscode from 'vscode';
 import { type RepositoryContext } from '../../application/types';
 import { type ProtectedOutcome } from '../../application/usecases/protected-operation';
 import { type ProtectedOperation } from '../../domain/protection';
-import { blockedMessage, failureReasonMessage } from '../shared/messages';
-import { operationTitle } from '../shared/protection-dialog';
+import { type UnmigratedRename } from '../../domain/rename-plan';
+import { blockedMessage, failureReasonMessage, operationTitle } from '../shared/messages';
 import { readSettings } from '../shared/settings';
 import { type RepositoryNode } from '../tree/tree-model';
 
+import { offerBackupAccess } from './backup-notice';
 import {
   type CommandDeps,
   notifyError,
@@ -17,6 +18,7 @@ import {
   withOperationProgress,
 } from './command-context';
 import { registerCommand } from './register-command';
+import { reportConflictOffer } from './stash-conflict';
 
 const isRepositoryNode = (value: unknown): value is RepositoryNode =>
   typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'repository';
@@ -32,35 +34,62 @@ const contextFromArgs = async (
     : node.context;
 };
 
-const reportOutcome = (deps: CommandDeps, outcome: ProtectedOutcome): void => {
+const warnUnmigratedRenames = (renames: readonly UnmigratedRename[]): void => {
+  if (renames.length === 0) {
+    return;
+  }
+  const list = renames.map((rename) => `${rename.from} → ${rename.to}`).join(', ');
+  void vscode.window.showWarningMessage(
+    vscode.l10n.t(
+      'Some hidden files were renamed by this operation and could not be hidden automatically at their new path: {0}. Hide them again if needed.',
+      list,
+    ),
+  );
+};
+
+const informLocalPrevailed = (paths: readonly string[]): void => {
+  if (paths.length === 0) {
+    return;
+  }
+  void vscode.window.showInformationMessage(
+    vscode.l10n.t(
+      'Your local version was kept in {0} managed file(s) with content conflicts: {1}. The official version of the target branch is preserved in the index and HEAD.',
+      paths.length,
+      paths.join(', '),
+    ),
+  );
+};
+
+const reportOutcome = (
+  deps: CommandDeps,
+  context: RepositoryContext,
+  outcome: ProtectedOutcome,
+): void => {
   switch (outcome.kind) {
     case 'completed':
-      notifyInfo(
-        deps,
-        outcome.stashRestored
-          ? vscode.l10n.t('Operation completed. Your stashed changes were restored.')
-          : vscode.l10n.t('Operation completed.'),
-      );
       if (outcome.warning !== undefined) {
         void vscode.window.showWarningMessage(
           vscode.l10n.t('The stash was restored but could not be removed: {0}', outcome.warning),
         );
       }
-
-      return;
-    case 'cancelled':
-      notifyInfo(deps, vscode.l10n.t('Cancelled. No file or flag was changed.'));
+      if (outcome.recoveryPending !== undefined) {
+        offerBackupAccess(outcome.recoveryPending);
+      }
+      warnUnmigratedRenames(outcome.unmigratedRenames);
+      informLocalPrevailed(outcome.localPrevailed);
 
       return;
     case 'blocked':
       notifyError(blockedMessage(outcome.reason, outcome.detail));
 
       return;
-    case 'failed': {
-      const conflicts =
-        outcome.conflictedPaths.length > 0 ? `\n${outcome.conflictedPaths.join(', ')}` : '';
-      notifyError(`${failureReasonMessage(outcome.reason, outcome.detail)}${conflicts}`);
-    }
+    case 'failed':
+      if (outcome.reason === 'stash-conflict') {
+        reportConflictOffer(deps, context, outcome.conflictedPaths);
+
+        return;
+      }
+      notifyError(failureReasonMessage(outcome.reason, outcome.detail));
   }
 };
 
@@ -71,7 +100,7 @@ export const runProtectedOperation = async (
 ): Promise<void> => {
   const outcome = await withOperationProgress(operationTitle(operation), () =>
     deps.services.protectedOperation.execute(context, operation));
-  reportOutcome(deps, outcome);
+  reportOutcome(deps, context, outcome);
   if (outcome.kind === 'completed' && readSettings().restoreFiltersAfterOperation) {
     const enabled = deps.tree.findRepository(context)?.snapshot.enabled ?? true;
     await deps.services.setRepositoryFilters.execute(context, enabled);
@@ -144,6 +173,47 @@ export const protectedSwitchBranch = async (
   await runProtectedOperation(deps, context, { kind: 'switch-branch', branch: picked.label });
 };
 
+export const revertConflictedStash = async (
+  deps: CommandDeps,
+  args: readonly unknown[],
+): Promise<void> => {
+  const context = await contextFromArgs(deps, args);
+  if (context === undefined) {
+    notifyError(vscode.l10n.t('No Git repository was found in this workspace.'));
+
+    return;
+  }
+  const outcome = await deps.services.revertConflictedStash.execute(context);
+  switch (outcome.kind) {
+    case 'reverted':
+      notifyInfo(
+        deps,
+        vscode.l10n.t(
+          'The stash application was reverted. The stash {0} is kept and the recovery is still pending.',
+          outcome.stashMarker,
+        ),
+      );
+      break;
+    case 'refused':
+      notifyError(
+        vscode.l10n.t(
+          'These files changed after the conflict, so GitVeil did not revert them: {0}. Recover or resolve them manually.',
+          outcome.paths.join(', '),
+        ),
+      );
+      break;
+    case 'failed':
+      notifyError(
+        vscode.l10n.t('Could not revert the stash: {0}. The journal was kept.', outcome.detail),
+      );
+      break;
+    case 'none':
+      notifyInfo(deps, vscode.l10n.t('There is no conflicted stash to revert.'));
+      break;
+  }
+  await refreshAfterChange(deps);
+};
+
 export const recoverInterruptedOperation = async (
   deps: CommandDeps,
   args: readonly unknown[],
@@ -173,12 +243,7 @@ export const recoverInterruptedOperation = async (
       notifyError(blockedMessage(outcome.reason, outcome.detail));
       break;
     case 'conflicts':
-      notifyError(
-        vscode.l10n.t(
-          'Resolve the conflicts in {0} and run the recovery again. The stash was kept.',
-          outcome.conflictedPaths.join(', '),
-        ),
-      );
+      reportConflictOffer(deps, context, outcome.conflictedPaths);
       break;
     case 'failed':
       notifyError(
@@ -189,15 +254,18 @@ export const recoverInterruptedOperation = async (
       );
       break;
     case 'recovered':
-      notifyInfo(deps, vscode.l10n.t('Recovery completed.'));
-      if (outcome.stashMarker !== undefined) {
+      if (outcome.recoveryPending === undefined) {
+        notifyInfo(deps, vscode.l10n.t('Recovery completed.'));
+      } else {
+        offerBackupAccess(outcome.recoveryPending);
+      }
+      if (outcome.warning !== undefined) {
         void vscode.window.showWarningMessage(
-          vscode.l10n.t(
-            'The stash was kept because it conflicted. Identifier: {0}. Drop it manually after resolving.',
-            outcome.stashMarker,
-          ),
+          vscode.l10n.t('The stash was restored but could not be removed: {0}', outcome.warning),
         );
       }
+      warnUnmigratedRenames(outcome.unmigratedRenames);
+      informLocalPrevailed(outcome.localPrevailed);
       break;
   }
   await refreshAfterChange(deps);
@@ -213,4 +281,6 @@ export const registerProtectedCommands = (
     protectedSwitchBranch(deps, args));
   registerCommand(context, 'gitveil.recoverTransaction', (...args) =>
     recoverInterruptedOperation(deps, args));
+  registerCommand(context, 'gitveil.revertConflictedStash', (...args) =>
+    revertConflictedStash(deps, args));
 };

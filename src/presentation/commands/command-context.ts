@@ -19,6 +19,7 @@ export type CommandDeps = {
   readonly services: GitVeilServices;
   readonly tree: FiltersTreeProvider;
   readonly settings: () => GitVeilSettings;
+  readonly log: (message: string) => void;
 };
 
 export type ResolvedTarget = {
