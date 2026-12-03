@@ -2,7 +2,7 @@
   "name": "gitveil",
   "displayName": "GitVeil",
   "description": "Manage local Git filters (info/exclude, skip-worktree and assume-unchanged) from a sidebar, with protected Pull and Checkout operations.",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "publisher": "mathbreder",
   "private": true,
   "main": "./out/extension.js",
