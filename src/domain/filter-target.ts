@@ -33,6 +33,9 @@ export const createPatternTarget = (input: string): Result<FilterTarget, DomainF
   return ok({ kind: 'pattern', pattern });
 };
 
+export const isInsideDirectory = (directory: string, path: string): boolean =>
+  path.startsWith(`${directory}/`);
+
 export const targetKey = (target: FilterTarget): string =>
   target.kind === 'pattern' ? `pattern:${target.pattern}` : `${target.kind}:${target.path}`;
 

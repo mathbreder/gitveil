@@ -39,7 +39,12 @@ export const addEntry = (
   if (findEntryByTarget(state, entry.target) !== undefined) {
     return err(domainFailure('duplicate-entry', targetKey(entry.target)));
   }
-  const created: FilterEntry = { ...entry, suspended: false, ownsRestriction: false };
+  const created: FilterEntry = {
+    ...entry,
+    suspended: false,
+    ownsRestriction: false,
+    ownedPaths: [],
+  };
 
   return ok({ ...state, entries: [ ...state.entries, created ] });
 };
@@ -58,7 +63,9 @@ export const removeEntry = (
 export const updateEntry = (
   state: RepositoryFilters,
   id: string,
-  patch: Partial<Pick<FilterEntry, 'lastError' | 'ownsRestriction' | 'suspended'>>,
+  patch: Partial<
+    Pick<FilterEntry, 'lastError' | 'mechanism' | 'ownedPaths' | 'ownsRestriction' | 'suspended'>
+  >,
 ): Result<RepositoryFilters, DomainFailure> => {
   if (findEntry(state, id) === undefined) {
     return err(domainFailure('entry-not-found', id));
@@ -67,6 +74,27 @@ export const updateEntry = (
   return ok({
     ...state,
     entries: state.entries.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
+  });
+};
+
+export const retargetEntry = (
+  state: RepositoryFilters,
+  id: string,
+  target: FilterTarget,
+): Result<RepositoryFilters, DomainFailure> => {
+  if (findEntry(state, id) === undefined) {
+    return err(domainFailure('entry-not-found', id));
+  }
+  const existing = findEntryByTarget(state, target);
+  if (existing !== undefined && existing.id !== id) {
+    return err(domainFailure('duplicate-entry', targetKey(target)));
+  }
+
+  return ok({
+    ...state,
+    entries: state.entries.map((entry) => (entry.id === id
+      ? { ...entry, target, ownsRestriction: false, ownedPaths: [], lastError: undefined }
+      : entry)),
   });
 };
 
@@ -86,9 +114,17 @@ export const changeMechanism = (
   return ok({
     ...state,
     entries: state.entries.map((entry) =>
-      entry.id === id ? { ...entry, mechanism, ownsRestriction: false } : entry),
+      entry.id === id ? { ...entry, mechanism, ownsRestriction: false, ownedPaths: [] } : entry),
   });
 };
+
+export const ownershipPatch = (
+  entry: FilterEntry,
+): Pick<FilterEntry, 'lastError' | 'ownedPaths' | 'ownsRestriction'> => ({
+  ownsRestriction: entry.ownsRestriction,
+  ownedPaths: entry.ownedPaths,
+  lastError: entry.lastError,
+});
 
 export const setGroupSuspended = (
   state: RepositoryFilters,

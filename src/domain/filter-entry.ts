@@ -1,8 +1,11 @@
 import { type FilterTarget } from './filter-target';
+import { type RelativePath } from './relative-path';
 
 export const FILTER_MECHANISMS = [ 'exclude', 'skip-worktree', 'assume-unchanged' ] as const;
 
 export type FilterMechanism = (typeof FILTER_MECHANISMS)[number];
+
+export const SELECTABLE_MECHANISMS: readonly FilterMechanism[] = [ 'exclude', 'skip-worktree' ];
 
 export type FilterEntry = {
   readonly id: string;
@@ -10,8 +13,24 @@ export type FilterEntry = {
   readonly mechanism: FilterMechanism;
   readonly suspended: boolean;
   readonly ownsRestriction: boolean;
+  readonly ownedPaths: readonly RelativePath[];
   readonly lastError?: string | undefined;
 };
+
+export const restrictedPathsOf = (entries: readonly FilterEntry[]): RelativePath[] => [
+  ...new Set<RelativePath>(
+    entries.flatMap((entry): RelativePath[] => {
+      switch (entry.target.kind) {
+        case 'file':
+          return [ entry.target.path ];
+        case 'directory':
+          return [ ...entry.ownedPaths ];
+        case 'pattern':
+          return [];
+      }
+    }),
+  ),
+];
 
 export const FILE_ONLY_MECHANISMS: readonly FilterMechanism[] = [
   'skip-worktree',
@@ -36,6 +55,7 @@ export const FILTER_STATUSES = [
   'missing',
   'untracked',
   'failed',
+  'recovery-pending',
 ] as const;
 
 export type FilterStatus = (typeof FILTER_STATUSES)[number];

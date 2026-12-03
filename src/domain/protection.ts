@@ -34,7 +34,7 @@ export type ProtectionAssessment = {
   readonly risks: readonly RiskItem[];
 };
 
-export const requiresDecision = (assessment: ProtectionAssessment): boolean =>
+export const requiresStash = (assessment: ProtectionAssessment): boolean =>
   assessment.risks.length > 0;
 
 export const canProceed = (assessment: ProtectionAssessment): boolean =>

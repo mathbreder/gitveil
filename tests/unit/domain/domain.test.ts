@@ -108,6 +108,7 @@ describe('filter status derivation', () => {
     mechanism: 'skip-worktree',
     suspended: false,
     ownsRestriction: true,
+    ownedPaths: [],
   };
   const present = { exists: true, tracked: true, applied: true };
 

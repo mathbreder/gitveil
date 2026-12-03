@@ -29,13 +29,19 @@ export type Transaction = {
   readonly stage: TransactionStage;
   readonly startedAt: string;
   readonly releasedFlags: readonly ReleasedFlag[];
+  readonly backupPaths: readonly string[];
+  readonly baseHead?: string | undefined;
   readonly stashCommit?: string | undefined;
   readonly conflictedPaths: readonly string[];
+  readonly conflictFingerprints?: Readonly<Record<string, string>> | undefined;
   readonly failure?: string | undefined;
 };
 
 export type TransactionPatch = Partial<
-  Pick<Transaction, 'conflictedPaths' | 'failure' | 'releasedFlags' | 'stashCommit'>
+  Pick<
+    Transaction,
+    'conflictedPaths' | 'conflictFingerprints' | 'failure' | 'releasedFlags' | 'stashCommit'
+  >
 >;
 
 const ALLOWED_TRANSITIONS: Readonly<Record<TransactionStage, readonly TransactionStage[]>> = {
@@ -56,12 +62,16 @@ export const createTransaction = (
   id: string,
   operation: ProtectedOperation,
   startedAt: string,
+  backupPaths: readonly string[] = [],
+  baseHead: string | undefined = undefined,
 ): Transaction => ({
   id,
   operation,
   stage: 'started',
   startedAt,
   releasedFlags: [],
+  backupPaths,
+  baseHead,
   conflictedPaths: [],
 });
 
@@ -98,4 +108,25 @@ export const recoveryActions = (transaction: Transaction): readonly RecoveryActi
   actions.push('discard-journal');
 
   return actions;
+};
+
+export const transactionAt = (
+  transaction: Transaction,
+  target: TransactionStage,
+  patch: TransactionPatch = {},
+): Transaction => {
+  if (transaction.stage === target) {
+    return { ...transaction, ...patch };
+  }
+  const direct = advanceTransaction(transaction, target, patch);
+  if (direct.ok) {
+    return direct.value;
+  }
+  const parked = advanceTransaction(transaction, 'needs-recovery', patch);
+  if (!parked.ok) {
+    return { ...transaction, ...patch };
+  }
+  const next = advanceTransaction(parked.value, target, patch);
+
+  return next.ok ? next.value : parked.value;
 };
