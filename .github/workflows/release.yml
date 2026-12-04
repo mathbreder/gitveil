@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: write
-  id-token: write
 
 jobs:
   quality:
@@ -79,15 +78,10 @@ jobs:
             exit 1
           fi
 
-      - name: Azure login (federated identity)
-        uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
       - name: Publish to VS Marketplace
-        run: pnpm exec vsce publish --azure-credential --packagePath gitveil.vsix
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: pnpm exec vsce publish --packagePath gitveil.vsix
 
       - name: Create GitHub Release with VSIX
         env:
