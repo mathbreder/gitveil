@@ -13,7 +13,7 @@
   "bugs": {
     "url": "https://github.com/mathbreder/gitveil/issues"
   },
-  "publisher": "mathbreder",
+  "publisher": "brederdev",
   "main": "./out/extension.js",
   "icon": "media/icon.png",
   "engines": {
