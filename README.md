@@ -1,323 +1,330 @@
 # GitVeil
 
-Extensão para o VS Code que permite manter alterações locais de um repositório Git **fora do fluxo normal de versionamento**, usando três mecanismos nativos do Git:
+VS Code extension that keeps local changes to a Git repository **outside the normal versioning flow**, using three native Git mechanisms:
 
-| Mecanismo | Comando Git equivalente | Para que serve |
+| Mechanism | Equivalent Git command | Purpose |
 |---|---|---|
-| **Exclude** | entradas em `.git/info/exclude` | Ignorar arquivos **não rastreados** (ou padrões) apenas nesta máquina. |
-| **Skip Worktree** | `git update-index --skip-worktree` | Fazer o Git ignorar alterações locais de um arquivo **rastreado**. |
-| **Assume Unchanged** | `git update-index --assume-unchanged` | Usado apenas em flags criadas antes, para compatibilidade. Não é mais oferecido para novos arquivos (não é proteção confiável, veja abaixo). |
+| **Exclude** | entries in `.git/info/exclude` | Ignore **untracked** files (or patterns) on this machine only. |
+| **Skip Worktree** | `git update-index --skip-worktree` | Make Git ignore local changes to a **tracked** file. |
+| **Assume Unchanged** | `git update-index --assume-unchanged` | Used only for flags created earlier, for compatibility. No longer offered for new files (it is not reliable protection, see below). |
 
-A extensão mostra tudo em uma única view, **Arquivos ocultos**, na Activity Bar. permite ativar/suspender os filtros sem perder a configuração e oferece **Pull**, **Checkout** e **Trocar de branch protegidos**, que preservam alterações locais antes de a operação do Git rodar.
-
----
-
-## Sumário
-
-1. [Requisitos](#requisitos)
-2. [Desenvolvimento](#desenvolvimento)
-3. [Uso](#uso)
-4. [Os três mecanismos](#os-três-mecanismos)
-5. [Operações protegidas](#operações-protegidas)
-6. [Configurações](#configurações)
-7. [Garantias de segurança](#garantias-de-segurança)
-8. [Limitações reais das APIs](#limitações-reais-das-apis)
-9. [Arquitetura](#arquitetura)
-10. [Persistência](#persistência)
-11. [Internacionalização](#internacionalização)
-12. [Testes e qualidade](#testes-e-qualidade)
-13. [Empacotamento (.vsix) e CI](#empacotamento-vsix-e-ci)
-14. [O que não foi implementado](#o-que-não-foi-implementado)
+The extension shows everything in a single view, **Hidden Files**, in the Activity Bar. You can enable or suspend filters without losing their configuration, and it offers **protected Pull**, **Checkout** and **Switch Branch** operations, which preserve local changes before the Git operation runs.
 
 ---
 
-## Requisitos
+## Contents
 
-- **VS Code** 1.95 ou superior.
-- **Git** com suporte a `stash push --pathspec-from-file` (testado com Git 2.56). Versões mais antigas podem não ter essa opção; nesse caso as operações protegidas com stash falham com a mensagem do Git, sem alterar arquivos.
-- **Node.js** 22 (apenas para desenvolvimento).
-- **pnpm** 10.28 (gerenciador de pacotes oficial do projeto).
-- Workspace **confiável** (`untrustedWorkspaces` não é suportado, porque a extensão executa o Git e altera flags do índice).
+1. [Requirements](#requirements)
+2. [Development](#development)
+3. [Usage](#usage)
+4. [The three mechanisms](#the-three-mechanisms)
+5. [Protected operations](#protected-operations)
+6. [Settings](#settings)
+7. [Security guarantees](#security-guarantees)
+8. [Real API limitations](#real-api-limitations)
+9. [Architecture](#architecture)
+10. [Persistence](#persistence)
+11. [Internationalization](#internationalization)
+12. [Tests and quality](#tests-and-quality)
+13. [Packaging (.vsix), CI and release](#packaging-vsix-ci-and-release)
+14. [Not implemented](#not-implemented)
 
-## Desenvolvimento
+---
+
+## Requirements
+
+- **VS Code** 1.95 or later.
+- **Git** with support for `stash push --pathspec-from-file` (tested with Git 2.56). Older versions may lack this option; in that case the protected operations that use stash fail with Git's message, without changing any file.
+- **Node.js** 22 (development only).
+- **pnpm** 10.28 (the project's official package manager).
+- A **trusted** workspace (`untrustedWorkspaces` is not supported, because the extension runs Git and changes index flags).
+
+## Development
 
 ```bash
 pnpm install --frozen-lockfile --engine-strict
-pnpm run build          # compila src/ para out/
+pnpm run build          # compiles src/ to out/
 ```
 
-Para testar no VS Code: abra a pasta do projeto, rode `pnpm run build` e pressione **F5** (configuração *Run Extension*). Se preferir o VS Code para o fluxo de debug, crie um `launch.json` apontando para a pasta do projeto.
+To test in VS Code: open the project folder, run `pnpm run build` and press **F5** (the *Run Extension* configuration). If you prefer the VS Code debug flow, create a `launch.json` pointing to the project folder.
 
 ### Scripts
 
-| Script | O que faz |
+| Script | What it does |
 |---|---|
-| `pnpm run lint` | ESLint com `@mathbreder/eslint-config` (flat config, `eslint.config.mjs`). |
-| `pnpm run lint:fix` | Aplica as correções automáticas permitidas pelo ESLint. |
-| `pnpm run typecheck` | `tsc --noEmit` com `strict` e as opções extras de segurança de tipos. |
-| `pnpm run test` | Testes com Vitest (unitários, de integração com Git real e de i18n). |
-| `pnpm run test:coverage` | Testes com relatório de cobertura (`coverage/`). |
-| `pnpm run build` | Compilação para `out/`. |
-| `pnpm run check` | `lint` + `typecheck` + `test` + `build`. É o gate exigido antes de qualquer entrega. |
-| `pnpm run l10n:extract` | Extrai as mensagens `vscode.l10n.t(...)` para `l10n/bundle.l10n.json`. |
-| `pnpm run package` | Compila e gera `gitveil.vsix`. |
+| `pnpm run lint` | ESLint with `@mathbreder/eslint-config` (flat config, `eslint.config.mjs`). |
+| `pnpm run lint:fix` | Applies the automatic fixes ESLint allows. |
+| `pnpm run typecheck` | `tsc --noEmit` with `strict` and extra type-safety options. |
+| `pnpm run test` | Vitest tests (unit, integration with real Git, and i18n). |
+| `pnpm run test:coverage` | Tests with a coverage report (`coverage/`). |
+| `pnpm run build` | Compiles to `out/`. |
+| `pnpm run check` | `lint` + `typecheck` + `test` + `build`. It is the gate required before any delivery. |
+| `pnpm run l10n:extract` | Extracts the `vscode.l10n.t(...)` messages to `l10n/bundle.l10n.json`. |
+| `pnpm run package` | Compiles and generates `gitveil.vsix`. |
 
-## Uso
+## Usage
 
 ### Sidebar
 
-O ícone **GitVeil** abre o container com uma única view, **Arquivos ocultos**. Ela lista os repositórios e os arquivos ocultos em cada um. Você não escolhe o mecanismo: o **Ocultar arquivo** decide como ocultar (veja [Como o GitVeil escolhe](#como-o-gitveil-escolhe)). Cada item mostra um ícone, o mecanismo usado e uma descrição de estado:
+The **GitVeil** icon opens the container with a single view, **Hidden Files**. It lists the repositories and the hidden files in each one. You do not choose the mechanism: **Hide file** decides how to hide (see [How GitVeil chooses](#how-gitveil-chooses)). Each item shows an icon, the mechanism used and a state description:
 
-| Estado | Significado |
+| State | Meaning |
 |---|---|
-| Ativo (olho fechado, verde) | Configurado e aplicado no Git. |
-| Suspenso (pausa, cinza) | Configurado, mas temporariamente não aplicado. A configuração foi mantida. |
-| Divergente (alerta, amarelo) | O estado real no Git não corresponde à configuração (por exemplo, a flag foi mudada no terminal). Atualize ou reative. |
-| Inexistente (arquivo X, vermelho) | O arquivo não existe no disco. |
-| Não rastreado (interrogação, vermelho) | Skip Worktree/Assume Unchanged exigem arquivo rastreado. |
-| Erro (vermelho) | A última tentativa de aplicação falhou. O motivo aparece no tooltip. |
-| Externo (tomada, roxo) | Flag ou linha de exclude criada fora do GitVeil. É apenas informativo e nunca é removido pela extensão. |
+| Active (closed eye, green) | Configured and applied in Git. |
+| Suspended (pause, grey) | Configured, but temporarily not applied. The configuration is kept. |
+| Divergent (warning, yellow) | The real state in Git does not match the configuration (for example, the flag was changed in the terminal). Refresh or re-enable. |
+| Missing (X file, red) | The file does not exist on disk. |
+| Untracked (question mark, red) | Skip Worktree and Assume Unchanged require a tracked file. |
+| Error (red) | The last attempt to apply the filter failed. The reason appears in the tooltip. |
+| External (plug, purple) | Flag or exclude line created outside GitVeil. It is informative only and is never removed by the extension. |
 
-Quando um arquivo gerenciado tem alteração local que o Git não consegue levar para outra branch, a view mostra um aviso sob o repositório: *Switching to X would be blocked by local changes in: Y*. O aviso é calculado a partir do estado do Git e não intercepta nada. Ele é atualizado ao focar a janela, ao mudar `.git/index` ou `.git/info/exclude` (o que inclui a maioria das trocas de branch) e ao clicar em **Atualizar**. Uma edição de conteúdo sem mudança no index só aparece após uma dessas ações.
+When a managed file has local changes that Git cannot carry over to another branch, the view shows a warning under the repository: *Switching to X would be blocked by local changes in: Y*. The warning is computed from Git's state and does not intercept anything. It is refreshed when the window gains focus, when `.git/index` or `.git/info/exclude` changes (which covers most branch switches), and when you click **Refresh**. A content edit without an index change appears only after one of these actions.
 
-Com o GitLens instalado, cada branch local listada na view do GitLens tem o botão **Trocar branch pelo GitVeil**, que executa a troca protegida sem abrir outro seletor. Essa integração lê a estrutura interna dos itens do GitLens, que não é uma API pública: se o GitLens mudar, o botão mostra um erro em vez de agir. Branches remotas não são suportadas.
+With GitLens installed, each local branch listed in the GitLens view has a **Switch branch with GitVeil** button, which runs the protected switch without opening another picker. This integration reads GitLens' internal item structure, which is not a public API: if GitLens changes, the button shows an error instead of acting. Remote branches are not supported.
 
-Quando uma troca de branch feita pelo Git embutido do VS Code (SCM ou paleta de comandos) falha e há bloqueios conhecidos, a GitVeil mostra uma notificação com o botão **Trocar pelo GitVeil**, que executa a troca protegida. A detecção é por inferência: o VS Code não informa o erro nem a branch de destino, então a GitVeil compara o HEAD antes e depois do checkout. Há falsos positivos, como `git checkout -- arquivo` ou um checkout para a própria branch, e falsos negativos depois de uma troca feita fora do VS Code, até o próximo checkout. Trocas pelo terminal não são detectadas.
+When a branch switch made by VS Code's built-in Git (SCM or command palette) fails and there are known blocks, GitVeil shows a notification with the **Switch with GitVeil** button, which runs the protected switch. Detection is by inference: VS Code does not report the error or the target branch, so GitVeil compares HEAD before and after the checkout. There are false positives, such as `git checkout -- file` or a checkout to the current branch, and false negatives after a switch made outside VS Code, until the next checkout. Switches made in the terminal are not detected.
 
-Na barra da view: **Atualizar**, **Ocultar arquivo**, **Adicionar padrão de exclusão**, **Revelar todos os arquivos**. Nos repositórios: ativar/suspender todos os filtros, Pull protegido, Checkout protegido, Trocar branch protegido e recuperar operação interrompida. Nos itens: ativar/suspender, abrir arquivo, mostrar no Explorer, **Revelar arquivo** e ver status.
+In the view toolbar: **Refresh**, **Hide file**, **Add exclude pattern**, **Reveal all files**. On repositories: enable/suspend all filters, protected Pull, protected Checkout, protected Switch Branch and recover an interrupted operation. On items: enable/suspend, open file, reveal in Explorer, **Reveal file** and show status.
 
-### Menus de contexto
+### Context menus
 
-Clique com o botão direito em um arquivo ou pasta no **Explorer**, na **aba do editor**, no **editor de texto** ou em um arquivo do **Source Control**, e use o submenu **Git Local Filters**:
+Right-click a file or folder in the **Explorer**, the **editor tab**, the **text editor** or a file in **Source Control**. The GitVeil items appear directly in the menu, and only where they apply:
 
-- Hide File (Ocultar arquivo)
-- Reveal File (Revelar arquivo)
-- Show Filter Status
+- **GitVeil: Hide file** / **GitVeil: Hide folder** appear for paths that Git tracks or does not ignore. Paths already ignored by an external rule (`.gitignore`, `.git/info/exclude`, global ignore file) show no GitVeil option.
+- **GitVeil: Reveal file** / **GitVeil: Reveal folder** appear for paths that GitVeil manages, even when an external rule also covers them. Revealing never removes the external rule.
 
-A seleção múltipla é suportada. O repositório dono de cada arquivo é identificado automaticamente, inclusive em workspaces com várias pastas e repositórios aninhados.
+Multiple selection is supported. The repository that owns each file is identified automatically, including in multi-root workspaces and nested repositories.
 
-### Adicionar pela extensão
+### Adding from the extension
 
-O botão **Ocultar arquivo** permite escolher arquivos ou pastas pelo seletor visual, ou digitar um caminho relativo com validação em tempo real. Você não precisa escolher o mecanismo: a GitVeil o decide sozinha (veja abaixo). Padrões glob são cadastrados pelo botão **Adicionar padrão de exclusão**.
+The **Hide file** button lets you pick files or folders with the visual picker, or type a relative path with real-time validation. You do not need to choose the mechanism: GitVeil decides it (see below). Glob patterns are added with the **Add exclude pattern** button.
 
-### Como o GitVeil escolhe
+### How GitVeil chooses
 
-| Situação do arquivo | O que acontece |
+| File situation | What happens |
 |---|---|
-| Não rastreado | Exclude (`.git/info/exclude`). |
-| Rastreado, sem alteração staged | Skip Worktree. Funciona com ou sem alteração no conteúdo. |
-| Rastreado, com alteração staged | Pede confirmação para remover do stage e, só então, aplica Skip Worktree. O conteúdo não muda. |
-| Já ignorado pelo `.gitignore` | Informa que já está ignorado e não faz nada. |
-| Em conflito de merge | Recusa, até o conflito ser resolvido. |
-| Pasta | Exclude. Pastas só são aceitas assim, e padrões glob usam o botão próprio. |
+| Untracked | Exclude (`.git/info/exclude`). |
+| Tracked, no staged change | Skip Worktree. Works with or without a content change. |
+| Tracked, with a staged change | Asks for confirmation to remove it from the index and only then applies Skip Worktree. The content does not change. |
+| Already ignored by `.gitignore` | Reports that it is already ignored and does nothing. |
+| In a merge conflict | Refuses, until the conflict is resolved. |
+| Folder | Exclude. Folders are accepted this way only; glob patterns use their own button. |
 
-Assume Unchanged não entra nessa escolha. Ele ainda é lido e removido para filtros criados antes, mas não é oferecido para novos arquivos.
+Assume Unchanged is not part of this choice. It is still read and removed for earlier filters, but it is not offered for new files.
 
-**Revelar arquivo** e **Revelar todos os arquivos** removem apenas a regra ou a flag que a GitVeil criou. Nenhum conteúdo de arquivo é alterado.
+**Reveal file** and **Reveal all files** remove only the rule or flag that GitVeil created. No file content is changed.
 
-Se o repositório estiver **ativo**, o filtro é aplicado imediatamente. Se estiver **suspenso**, o item apenas fica registrado para a próxima ativação.
+If the repository is **active**, the filter is applied immediately. If it is **suspended**, the item is only recorded for the next activation.
 
-## Os três mecanismos
+## The three mechanisms
 
 ### Exclude (`.git/info/exclude`)
 
-- Escreve um **bloco gerenciado** delimitado por marcadores; linhas e comentários externos são preservados byte a byte.
-- Caminhos são ancorados à raiz do repositório e caracteres especiais do gitignore são escapados.
-- **Não altera `.gitignore`** e **não adiciona nada ao índice**.
-- **Atenção:** Exclude **não ignora alterações em arquivos já versionados**. Para isso use Skip Worktree.
-- O `info/exclude` é compartilhado entre worktrees do mesmo repositório (comportamento do Git). Por isso o bloco é a união dos filtros de todas as worktrees registradas.
+- Writes a **managed block** delimited by markers; external lines and comments are preserved byte for byte.
+- Paths are anchored to the repository root and gitignore special characters are escaped.
+- **Does not change `.gitignore`** and **does not add anything to the index**.
+- **Warning:** Exclude **does not ignore changes to files already under version control**. Use Skip Worktree for that.
+- `info/exclude` is shared between worktrees of the same repository (Git's behavior). For that reason the block is the union of the filters of all registered worktrees.
 
 ### Skip Worktree (`git update-index --skip-worktree`)
 
-- Aplicado somente a **arquivos rastreados**. A extensão valida isso antes de aplicar.
-- O estado real é lido de `git ls-files -v -z` (letra `S`/`s`), não do `git status`.
-- Use para configurações locais versionadas que você não quer commitar.
+- Applied only to **tracked files**. The extension checks this before applying.
+- The real state is read from `git ls-files -v -z` (letter `S`/`s`), not from `git status`.
+- Use it for versioned local settings you do not want to commit.
 
-### Assume Unchanged (`git update-index --assume-unchanged`) — somente legado
+### Assume Unchanged (`git update-index --assume-unchanged`) — legacy only
 
-- Não é mais escolhido automaticamente. Filtros criados antes continuam sendo lidos e removidos normalmente.
-- Aplicado somente a arquivos rastreados (letra `h`/`s` no `ls-files -v`).
-- **É uma dica de otimização para o Git, não uma proteção confiável.** Se o arquivo for modificado pelo Pull ou Checkout, o Git pode sobrescrevê-lo sem avisar. Prefira Skip Worktree para proteger alterações locais.
-- Skip Worktree e Assume Unchanged **não são intercambiáveis**; cada um tem flag, leitura e remoção próprias.
+- It is no longer chosen automatically. Filters created earlier are still read and removed normally.
+- Applied only to tracked files (letter `h`/`s` in `ls-files -v`).
+- **It is an optimization hint for Git, not reliable protection.** If the file is modified by Pull or Checkout, Git may overwrite it without warning. Prefer Skip Worktree to protect local changes.
+- Skip Worktree and Assume Unchanged **are not interchangeable**; each has its own flag, reading and removal.
 
-### Propriedade das flags
+### Ownership of flags
 
-A extensão só remove flags que **ela mesma criou** (`ownsRestriction`). Se uma flag já estava ativa antes do cadastro, ela é considerada externa: é mostrada como **Externo** e não é removida ao excluir o item.
+The extension removes only the flags **it created** (`ownsRestriction`). If a flag was already active before the item was added, it is considered external: it is shown as **External** and is not removed when the item is deleted.
 
-## Operações protegidas
+## Protected operations
 
-**Pull protegido**, **Checkout protegido** e **Trocar branch protegido** estão na Command Palette (`GitVeil: …`), na view e nos menus da própria extensão. Antes de executar, a extensão verifica:
+**Protected Pull**, **Protected Checkout** and **Protected Switch Branch** are in the Command Palette (`GitVeil: …`), in the view and in the extension's own menus. Before running, the extension checks:
 
-1. Se já existe operação interrompida (journal pendente) → bloqueia.
-2. Se há merge, rebase, cherry-pick ou revert em andamento → bloqueia.
-3. Se há conflitos não resolvidos → bloqueia.
-4. Alterações relevantes nos arquivos cadastrados: alterações ocultas por flag (detectadas comparando o conteúdo do disco com o blob do índice, **independente das flags**), unstaged, staged, excluídos localmente, não rastreados, ignorados e com alterações não salvas no editor.
-5. Alterações staged de qualquer arquivo (inclusive não cadastrados).
+1. Whether an interrupted operation exists (pending journal) → blocks.
+2. Whether a merge, rebase, cherry-pick or revert is in progress → blocks.
+3. Whether there are unresolved conflicts → blocks.
+4. Relevant changes in the registered files: changes hidden by a flag (detected by comparing the disk content with the index blob, **regardless of the flags**), unstaged, staged, deleted locally, untracked, ignored, and unsaved editor changes.
+5. Staged changes in any file (including files not registered).
 
-Se não houver nada relevante, a operação roda direto. Caso contrário, aparece o diálogo **"Existem arquivos protegidos com alterações locais. Como deseja continuar?"**:
+If nothing relevant is found, the operation runs directly. Otherwise, a dialog appears asking how to continue with the protected files that have local changes.
 
-Quando a operação protegida encontra alterações locais em arquivos gerenciados, a extensão usa stash automaticamente, sem perguntar:
-   - Grava um journal (`.git/gitveil-transaction.json`) antes de qualquer mudança.
-   - Libera **somente** as flags dos arquivos que têm alterações, guardando exatamente quais eram.
-   - Cria um stash **restrito aos arquivos cadastrados** com `--pathspec-from-file` e NUL. O stash é identificado pelo marcador único da transação, nunca por `stash@{0}`.
-   - Arquivos não rastreados e ignorados não entram no stash (ele não os inclui); são copiados para `.git/gitveil/backups/<transação>/` e verificados por tamanho.
-   - Executa a operação e reaplica o stash. Usa `stash apply --index` somente quando há alterações staged, para preservá-las; caso contrário, aplica sem `--index`. Só então remove o stash.
-   - Restaura as flags exatamente como estavam.
+When a protected operation finds local changes in managed files, the extension uses stash automatically, without asking:
 
-Nunca usa `reset --hard`, `checkout --force` ou `clean` para proteger suas alterações.
+- Writes a journal (`.git/gitveil-transaction.json`) before any change.
+- Releases **only** the flags of the files that have changes, remembering exactly which ones they were.
+- Creates a stash **restricted to the registered files** with `--pathspec-from-file` and NUL. The stash is identified by the transaction's unique marker, never by `stash@{0}`.
+- Untracked and ignored files are not part of the stash; they are copied to `.git/gitveil/backups/<transaction>/` and verified by size.
+- Runs the operation and reapplies the stash. It uses `stash apply --index` only when there are staged changes, to preserve them; otherwise it applies without `--index`. Only then does it remove the stash.
+- Restores the flags exactly as they were.
 
-### Falhas e recuperação
+It never uses `reset --hard`, `checkout --force` or `clean` to protect your changes.
 
-- **Falha da operação do Git:** a extensão reaplica o stash e restaura as flags. A falha é apresentada com o motivo do Git.
-- **Conflito de conteúdo em arquivo gerenciado:** a versão local prevalece e o arquivo continua oculto. A versão oficial do branch de destino fica no índice e no HEAD, sem marcadores de conflito e sem nada adicionado ao stage. Uma notificação informativa, sem bloquear a operação, lista os arquivos afetados. Nenhuma ação é necessária.
-- **Conflito que exige intervenção** (arquivo não gerenciado, arquivo com alteração staged, ou conflito estrutural, como arquivo que virou pasta): o stash é **mantido** e a extensão mostra uma notificação com duas ações:
-  - **Resolver conflitos:** abre os arquivos em conflito. Depois de resolver e fazer `git add`, clique em **Concluir restauração**: o stash é removido assim que as alterações estiverem aplicadas.
-  - **Reverter aplicação do stash:** restaura somente os arquivos em conflito para a versão oficial (HEAD), sem tocar em outros arquivos nem na branch. Um arquivo que você editou depois do conflito não é revertido e é listado para resolução manual. Stash, flags e operação pendente são mantidos. Para reaplicar sua versão local, use **Recuperar conteúdo local**. Não use `git stash apply` manualmente: com arquivos protegidos, o Git renomeia o arquivo para `<nome>.stash.<id>` e remove a flag.
-- **Interrupção do VS Code:** ao ativar, a extensão detecta o journal e oferece **Recuperar**. A recuperação reaplica o stash (se ainda não foi restaurado), restaura as flags e limpa o journal. Ela pede confirmação modal.
-- **Flag divergente:** se uma flag do GitVeil (Skip Worktree ou Assume Unchanged) sumir do índice, por exemplo por uma alteração feita fora da extensão, o status mostra **divergente**. Ao atualizar a view, o GitVeil reaplica a flag automaticamente. Não reaplica quando o arquivo tem alteração staged, quando há operação em andamento ou quando há recuperação pendente; nesses casos o status continua divergente até a situação ser resolvida.
-- **Stash não pôde ser removido após restauração bem-sucedida:** o aviso informa o erro; o conteúdo já foi restaurado.
-- **Recuperação pendente:** enquanto houver uma transação interrompida, a view **Arquivos ocultos** mostra o item **Recuperação pendente** do repositório, com a lista de caminhos afetados. A informação vem do journal (`.git/gitveil-transaction.json`) e sobrevive ao reinício do VS Code. Ações: **Recuperar conteúdo local**, **Reverter aplicação do stash** e **Abrir pasta de backup**, quando houver backups. Operações protegidas ficam bloqueadas até a recuperação terminar. Se um arquivo de backup tiver sido alterado depois, a extensão não o sobrescreve: copie o conteúdo manualmente a partir da pasta de backup e então recupere. Nada é descartado sem a verificação de que o conteúdo foi restaurado.
+### Failures and recovery
 
-## Configurações
+- **Git operation failure:** the extension reapplies the stash and restores the flags. The failure is shown with Git's reason.
+- **Content conflict in a managed file:** the local version prevails and the file stays hidden. The official version from the target branch stays in the index and HEAD, with no conflict markers and nothing added to the stage. An informational notification, which does not block the operation, lists the affected files. No action is needed.
+- **Conflict that requires intervention** (unmanaged file, file with a staged change, or a structural conflict such as a file that became a folder): the stash is **kept** and the extension shows a notification with two actions:
+  - **Resolve conflicts:** opens the conflicting files. After resolving them and running `git add`, click **Finish restoration**: the stash is removed once the changes are applied.
+  - **Revert stash application:** restores only the conflicting files to the official version (HEAD), without touching other files or the branch. A file you edited after the conflict is not reverted and is listed for manual resolution. The stash, flags and pending operation are kept. To reapply your local version, use **Recover local content**. Do not run `git stash apply` manually: with protected files, Git renames the file to `<name>.stash.<id>` and removes the flag.
+- **VS Code interruption:** on activation, the extension detects the journal and offers **Recover**. Recovery reapplies the stash (if it has not been restored yet), restores the flags and clears the journal. It asks for modal confirmation.
+- **Divergent flag:** if a GitVeil flag (Skip Worktree or Assume Unchanged) disappears from the index, for example through a change made outside the extension, the status shows **divergent**. When the view is refreshed, GitVeil reapplies the flag automatically. It does not reapply when the file has a staged change, when an operation is in progress or when a recovery is pending; in those cases the status stays divergent until the situation is resolved.
+- **Stash could not be removed after successful restoration:** the warning shows the error; the content has already been restored.
+- **Pending recovery:** while an interrupted transaction exists, the **Hidden Files** view shows a **Pending recovery** item for the repository, with the list of affected paths. The information comes from the journal (`.git/gitveil-transaction.json`) and survives a VS Code restart. Actions: **Recover local content**, **Revert stash application** and **Open backup folder**, when backups exist. Protected operations are blocked until recovery finishes. If a backup file was changed afterwards, the extension does not overwrite it: copy the content manually from the backup folder and then recover. Nothing is discarded without verifying that the content was restored.
 
-| Configuração | Padrão | Efeito |
+## Settings
+
+| Setting | Default | Effect |
 |---|---|---|
-| `gitveil.enabled` | `true` | Quando `false`, a view mostra apenas o aviso de desativação. Os comandos continuam disponíveis. |
-| `gitveil.autoRefresh` | `true` | Atualiza a view ao focar a janela e quando `.git/index` ou `.git/info/exclude` mudam. |
-| `gitveil.showNotifications` | `true` | Mostra notificações informativas (erros são sempre exibidos). |
-| `gitveil.defaultFilterType` | `exclude` | Mecanismo pré-selecionado ao adicionar arquivos. |
-| `gitveil.restoreFiltersAfterOperation` | `true` | Após uma operação protegida bem-sucedida, reaplica a configuração do repositório para corrigir divergências. |
-| `gitveil.showExternalFlags` | `true` | Mostra flags e linhas de exclude criadas fora do GitVeil. |
+| `gitveil.enabled` | `true` | When `false`, the view shows only the deactivation notice. The commands remain available. |
+| `gitveil.autoRefresh` | `true` | Refreshes the view when the window gains focus and when `.git/index` or `.git/info/exclude` change. |
+| `gitveil.showNotifications` | `true` | Shows informational notifications (errors are always shown). |
+| `gitveil.defaultFilterType` | `exclude` | Mechanism preselected when adding files. |
+| `gitveil.restoreFiltersAfterOperation` | `true` | After a successful protected operation, reapplies the repository configuration to fix divergences. |
+| `gitveil.showExternalFlags` | `true` | Shows flags and exclude lines created outside GitVeil. |
 
-As preferências de interface são globais, mas o **estado de cada repositório** (ativo/suspenso e itens) é independente e fica no próprio repositório.
+Interface preferences are global, but the **state of each repository** (active/suspended and items) is independent and stored in the repository itself.
 
-## Garantias de segurança
+## Security guarantees
 
-- Nunca executa comandos destrutivos sem consentimento: nada de `reset --hard`, `checkout --force` ou `clean -fd`.
-- Nunca faz stash de todo o projeto: o stash é sempre restrito aos caminhos cadastrados com alterações.
-- Nunca remove o stash antes de confirmar a restauração.
-- Nunca interpreta falha do Git como sucesso: códigos de saída são verificados e stderr é preservado.
-- Processos Git são executados **sem shell** (`execFile` com argv), o que evita injeção de comandos com nomes de arquivo com espaços, acentos ou caracteres especiais.
-- Nunca altera arquivos fora do repositório selecionado. Caminhos que escapam da raiz (`..`, absolutos, dentro de `.git`) são rejeitados.
-- Dados persistidos e saídas do Git são tratados como entrada não confiável e validados. Um registro ou journal corrompido **gera erro** e não é descartado silenciosamente, para não perder dados.
-- Operações Git concorrentes no mesmo repositório são serializadas dentro da extensão.
+- Never runs destructive commands without consent: no `reset --hard`, `checkout --force` or `clean -fd`.
+- Never stashes the whole project: the stash is always restricted to the registered paths with changes.
+- Never removes the stash before confirming the restoration.
+- Never treats a Git failure as success: exit codes are checked and stderr is preserved.
+- Git processes run **without a shell** (`execFile` with argv), which prevents command injection with file names containing spaces, accents or special characters.
+- Never changes files outside the selected repository. Paths that escape the root (`..`, absolute, inside `.git`) are rejected.
+- Persisted data and Git output are treated as untrusted input and validated. A corrupted record or journal **raises an error** and is not silently discarded, so that no data is lost.
+- Concurrent Git operations on the same repository are serialized within the extension.
 
-## Limitações reais das APIs
+## Real API limitations
 
-Esta seção é importante. Leia antes de confiar no GitVeil como fluxo principal.
+This section matters. Read it before relying on GitVeil as your main workflow.
 
-0. **Um checkout feito fora da GitVeil não é protegido.** O aviso da view ajuda a antecipar o bloqueio, mas não impede a troca. A proteção de checkouts externos (um adaptador via `git.path`) está planejada na issue [#1](https://github.com/mathbreder/gitveil/issues/1), com uma configuração para ligar ou desligar.
-1. **Não há API pública para interceptar Pull, Checkout ou Switch do Git nativo.** A extensão **não** usa monkey patching nem sobrescreve comandos internos. Por isso, operações feitas pelo botão nativo de Pull, pelo terminal, por outra extensão ou pela própria UI do Git **não passam pela proteção**. Para ter proteção, use os comandos **GitVeil: Pull/Checkout/Trocar branch protegido**.
-2. **Itens nos menus do Git (Source Control) são limitados.** O menu de recurso do SCM é usado para os comandos do submenu, mas a extensão não consegue adicionar entradas dentro do menu Git nativo.
-3. **Os menus de contexto não filtram por item.** A API do VS Code não permite `when` dinâmico por arquivo em `explorer/context`, `editor/context` e `scm/resourceState/context`. Por isso, **Ocultar** e **Revelar** aparecem sempre. Quando o arquivo está no estado errado, o comando informa isso sem alterar nada.
-4. **Assume Unchanged não é proteção e não é mais oferecido para novos arquivos.** É limitação do próprio Git: o próprio Git pode sobrescrever o arquivo durante Pull ou Checkout.
-5. **O `info/exclude` é compartilhado entre worktrees.** Um padrão cadastrado em uma worktree aparece também nas demais, porque o Git usa o mesmo arquivo. Os caminhos são ancorados, mas o efeito é compartilhado. A extensão mantém a união de todas as worktrees para não apagar entradas de outra.
-6. **Concorrência entre janelas do VS Code.** A serialização é feita dentro de uma instância da extensão. Duas janelas operando o mesmo repositório ao mesmo tempo não são coordenadas por lock de arquivo.
-7. **`stash push --pathspec-from-file`.** Depende de uma versão do Git que suporte a opção. A versão mínima exata não foi verificada; o projeto foi testado apenas com Git 2.56.
-8. **Arquivos ignorados e não rastreados não entram no stash.** São protegidos por cópia de backup verificada por tamanho, não por restauração automática. O backup fica em `.git/gitveil/backups/` e nunca é apagado pela extensão.
-9. **Operações do Git podem ser recusadas.** Quando há alterações protegidas, a extensão usa stash; se o próprio Git recusar a operação, a extensão mostra o erro e restaura tudo, sem contornar a recusa.
-10. **Permissões no Windows.** Erros de permissão são detectados por mensagem do Git (`Permission denied`, `Access is denied`). Não há teste automatizado que simule permissão, porque `chmod` não se aplica ao Windows.
-11. **Conflitos de conteúdo em arquivos gerenciados são resolvidos a favor da versão local.** É uma escolha deliberada, para que a personalização local não bloqueie a troca de branch nem seja revelada por marcadores de conflito. A consequência é que a alteração remota não aparece no worktree enquanto o arquivo estiver oculto. Ela continua disponível no índice e no HEAD. A notificação lista os arquivos em que a versão local prevaleceu: confira-os contra o branch de destino se as alterações dele forem importantes, porque a mescla não é feita no worktree.
-12. **Renomeações que tiram um arquivo de uma pasta oculta são reportadas.** O aviso informa o caminho antigo e o novo. O arquivo fica visível no novo caminho e precisa ser ocultado novamente, se necessário.
-13. **Links simbólicos e Sparse Checkout não foram testados.** O comportamento da extensão com symlinks e com sparse checkout não está verificado por testes automatizados.
-14. **Quebras de linha CRLF** são preservadas byte a byte com `core.autocrlf=false` e com `core.autocrlf=true`, nos casos de conflito testados.
+0. **A checkout made outside GitVeil is not protected.** The view's warning helps anticipate the block, but it does not prevent the switch. Protection for external checkouts (an adapter via `git.path`) is planned in issue [#1](https://github.com/mathbreder/gitveil/issues/1), with a setting to turn it on or off.
+1. **There is no public API to intercept native Git Pull, Checkout or Switch.** The extension does **not** use monkey patching or override internal commands. Therefore, operations run from the native Pull button, the terminal, another extension or Git's own UI **do not go through the protection**. To have protection, use the **GitVeil: Protected Pull / Checkout / Switch Branch** commands.
+2. **Items in the Git menus (Source Control) are limited.** The SCM resource menu is used for the submenu commands, but the extension cannot add entries inside the native Git menu.
+3. **Context menus depend on the state the extension can compute, not on live Git checks.** VS Code only evaluates `when` clauses against context keys published by the extension. GitVeil publishes the list of paths Git tracks or does not ignore, and the list of paths it manages, and refreshes them on index, exclude and `.gitignore` changes, on branch switches and on view refresh. A rule change made in a way GitVeil does not watch (for example, a global ignore file outside the workspace) can leave the menu out of date until the next refresh. The commands still check the real Git state before acting, so a stale menu does not change files.
+4. **Assume Unchanged is not protection and is no longer offered for new files.** This is a limitation of Git itself: Git may overwrite the file during Pull or Checkout.
+5. **`info/exclude` is shared between worktrees.** A pattern registered in one worktree also appears in the others, because Git uses the same file. Paths are anchored, but the effect is shared. The extension keeps the union of all worktrees so it does not erase another worktree's entries.
+6. **Concurrency between VS Code windows.** Serialization happens inside one instance of the extension. Two windows operating on the same repository at the same time are not coordinated by a file lock.
+7. **`stash push --pathspec-from-file`.** It depends on a Git version that supports the option. The exact minimum version has not been verified; the project was tested only with Git 2.56.
+8. **Ignored and untracked files are not stashed.** They are protected by a backup copy verified by size, not by automatic restoration. The backup lives in `.git/gitveil/backups/` and is never deleted by the extension.
+9. **Git operations can be refused.** When there are protected changes, the extension uses stash; if Git itself refuses the operation, the extension shows the error and restores everything, without bypassing the refusal.
+10. **Permissions on Windows.** Permission errors are detected from Git's messages (`Permission denied`, `Access is denied`). There is no automated test simulating permissions, because `chmod` does not apply to Windows.
+11. **Content conflicts in managed files are resolved in favor of the local version.** This is a deliberate choice, so that local customization does not block a branch switch or get revealed by conflict markers. The consequence is that the remote change does not appear in the worktree while the file is hidden. It remains available in the index and HEAD. The notification lists the files where the local version prevailed: check them against the target branch if its changes matter, because the merge is not done in the worktree.
+12. **Renames that take a file out of a hidden folder are reported.** The warning shows the old and new path. The file is visible at the new path and must be hidden again if needed.
+13. **Symbolic links and Sparse Checkout have not been tested.** The extension's behavior with symlinks and sparse checkout is not verified by automated tests.
+14. **CRLF line endings** are preserved byte for byte with `core.autocrlf=false` and `core.autocrlf=true`, in the conflict cases tested.
 
-## Arquitetura
+## Architecture
 
-A extensão segue Clean Architecture, com a regra de dependência apontando para dentro:
+The extension follows Clean Architecture, with the dependency rule pointing inward:
 
 ```
 src/
-├── domain/            # entidades, value objects, regras e máquina de estados (sem vscode, Node ou Git)
-├── application/       # casos de uso, ports (interfaces) e serviços de orquestração
+├── domain/            # entities, value objects, rules and state machine (no vscode, Node or Git)
+├── application/       # use cases, ports (interfaces) and orchestration services
 │   ├── ports/         # GitInspectionPort, GitMutationPort, RegistryPort, JournalPort, ...
 │   ├── services/      # FilterEnforcer, RepositoryStore, ProtectionAssessor, RepositoryLock, ...
 │   └── usecases/      # AddFilter, RemoveFilter, ProtectedOperation, RecoverTransaction, ...
-├── infrastructure/    # adapters: Git CLI, persistência em JSON, info/exclude, backups, relógio/ids
-├── composition/       # composition root (createServices): monta adapters e casos de uso
-├── presentation/      # TreeView, comandos, diálogos, notificações, i18n (única camada que importa vscode)
-└── extension.ts       # ativação: liga apresentação e composição
+├── infrastructure/    # adapters: Git CLI, JSON persistence, info/exclude, backups, clock/ids
+├── composition/       # composition root (createServices): wires adapters and use cases
+├── presentation/      # TreeView, commands, dialogs, notifications, i18n (the only layer that imports vscode)
+└── extension.ts       # activation: connects presentation and composition
 ```
 
-Pontos de design relevantes:
+Relevant design points:
 
-- **Domínio puro:** `FilterTarget`, `FilterEntry`, `RepositoryFilters`, `Transaction` e `RelativePath` são tipos discriminados e imutáveis. Estados como `FilterStatus` e `Transaction.stage` são validados por tabela de transições.
-- **Ports pequenos (ISP):** consulta do Git, mutação do Git, registro, journal, arquivo de exclude, sistema de arquivos e decisão do usuário são interfaces separadas.
-- **Presentation não decide regras:** comandos resolvem alvos a partir dos argumentos (Uri, `SourceControlResourceState`, nós da TreeView, arrays de seleção múltipla) e delegam aos casos de uso.
-- **Composição sem framework de DI:** `createServices` monta tudo por construtor. Os testes de integração usam a mesma composição com adapters reais.
-- **Mensagens de erro são códigos tipados** (`UseCaseFailureCode`). O mapa de mensagens é um `Record` tipado, então um código novo sem tradução não compila.
+- **Pure domain:** `FilterTarget`, `FilterEntry`, `RepositoryFilters`, `Transaction` and `RelativePath` are discriminated, immutable types. States such as `FilterStatus` and `Transaction.stage` are validated by a transition table.
+- **Small ports (ISP):** Git querying, Git mutation, registry, journal, exclude file, file system and user decisions are separate interfaces.
+- **Presentation does not decide rules:** commands resolve targets from the arguments (Uri, `SourceControlResourceState`, TreeView nodes, multi-selection arrays) and delegate to use cases.
+- **Composition without a DI framework:** `createServices` wires everything through constructors. Integration tests use the same composition with real adapters.
+- **Error messages are typed codes** (`UseCaseFailureCode`). The message map is a typed `Record`, so a new code without a translation does not compile.
 
-## Persistência
+## Persistence
 
-| Dado | Local | Compartilhado entre worktrees? |
+| Data | Location | Shared between worktrees? |
 |---|---|---|
-| Registro de filtros (repositórios, entradas, mecanismo, suspensão, propriedade) | `<git-common-dir>/gitveil/registry.json` | Sim (um arquivo por repositório) |
-| Bloco gerenciado do exclude | `<git-common-dir>/info/exclude` | Sim (comportamento do Git) |
-| Journal da operação protegida em andamento | `<git-dir>/gitveil-transaction.json` | Não (por worktree) |
-| Backups de arquivos não rastreados/ignorados | `<git-dir>/gitveil/backups/<transação>/` | Não |
-| Flags do índice | índice de cada worktree | Não |
+| Filter registry (repositories, entries, mechanism, suspension, ownership) | `<git-common-dir>/gitveil/registry.json` | Yes (one file per repository) |
+| Managed block of the exclude file | `<git-common-dir>/info/exclude` | Yes (Git's behavior) |
+| Journal of an in-progress protected operation | `<git-dir>/gitveil-transaction.json` | No (per worktree) |
+| Backups of untracked/ignored files | `<git-dir>/gitveil/backups/<transaction>/` | No |
+| Index flags | each worktree's index | No |
 
-A persistência fica **dentro do `.git`**, então sobrevive a reinicializações, fechamento e reabertura de projetos, troca de branch e recarga da janela. As escritas são atômicas (arquivo temporário + `rename`).
+Persistence lives **inside `.git`**, so it survives restarts, closing and reopening projects, branch switches and window reloads. Writes are atomic (temporary file + `rename`).
 
-Divergências entre o registro e o Git real são detectadas a cada atualização e mostradas como **Divergente**. A extensão **não sobrescreve** mudanças externas automaticamente.
+Divergences between the registry and the real Git state are detected on every refresh and shown as **Divergent**. The extension **does not overwrite** external changes automatically.
 
-## Internacionalização
+## Internationalization
 
-- Mensagens do código usam `vscode.l10n.t(...)` com literais (necessário para a extração).
-- Manifesto: `package.nls.json` (inglês, base) e `package.nls.pt-br.json`.
-- Mensagens da extensão: `l10n/bundle.l10n.json` (inglês, base) e `l10n/bundle.l10n.pt-br.json`.
-- Idioma detectado automaticamente pelo VS Code; inglês é o fallback.
+- Code messages use `vscode.l10n.t(...)` with literals (required for extraction).
+- Manifest: `package.nls.json` (English, base) and `package.nls.pt-br.json`.
+- Extension messages: `l10n/bundle.l10n.json` (English, base) and `l10n/bundle.l10n.pt-br.json`.
+- The language is detected automatically by VS Code; English is the fallback.
 
-Testes em `tests/i18n/localization.test.ts` verificam:
+Tests in `tests/i18n/localization.test.ts` verify:
 
-- que `pt-br` tem exatamente as mesmas chaves da base;
-- que os placeholders `{0}`, `{1}`… são iguais na tradução;
-- que **toda** chamada `vscode.l10n.t('…')` do código-fonte existe no bundle (a verificação usa a API do TypeScript, não regex);
-- que todo `%chave%` do `package.json` existe nos dois arquivos de manifesto;
-- que um texto idêntico ao inglês só aparece para termos técnicos listados explicitamente.
+- that `pt-br` has exactly the same keys as the base;
+- that the placeholders `{0}`, `{1}`… are the same in the translation;
+- that **every** `vscode.l10n.t('…')` call in the source exists in the bundle (the check uses the TypeScript API, not regex);
+- that every `%key%` in `package.json` exists in both manifest files;
+- that a text identical to English appears only for technical terms explicitly listed.
 
-Para adicionar um idioma: copie `bundle.l10n.pt-br.json` e `package.nls.pt-br.json` com o sufixo do novo idioma e traduza. Nenhuma lógica de negócio muda.
+To add a language: copy `bundle.l10n.pt-br.json` and `package.nls.pt-br.json` with the new language suffix and translate them. No business logic changes.
 
-## Testes e qualidade
+## Tests and quality
 
 ```bash
 pnpm run test
 ```
 
-| Suíte | Arquivos | O que cobre |
+| Suite | Files | What it covers |
 |---|---|---|
-| Unitários de domínio | `tests/unit/domain/` | Normalização de caminhos, escape do exclude, status derivado, invariantes do agregado, máquina de estados da transação. |
-| Unitários de infraestrutura | `tests/unit/infrastructure/` | Decodificação das letras de `ls-files -v` (H, S, h, s), parsers de status/stash/worktree, validação de registro e journal corrompidos. |
-| Unitários de apresentação | `tests/unit/presentation/` | Resolução de alvos de menu (Uri, SCM, arrays), repositório dono com aninhamento, agrupamento da TreeView. |
-| Integração (Git real) | `tests/integration/filters.integration.test.ts` | Os três mecanismos em repositórios temporários; exclude preservando linhas externas; suspensão e retomada; flags externas; propriedade das flags; caminhos com espaço, acento e glob; persistência entre instâncias; worktrees. |
-| Integração (Git real) | `tests/integration/protected-operations.integration.test.ts` | Pull sem alterações (sem stash); stash restrito com restauração de flag; staged e unstaged preservados em checkout; falha da operação com restauração completa; conflito na reaplicação com stash mantido; cancelamento; "continuar sem stash" com confirmação; merge em andamento; backup de não rastreados; editor sujo; recuperação de transação interrompida; troca de branch protegida. |
-| Reaplicação de flags divergentes (Git real) | `tests/integration/reapply-divergent.integration.test.ts` | Reaplicação de Skip Worktree e Assume Unchanged após remoção externa da flag; staged não ocultado; entrada suspensa e repositório desligado ignorados; transação pendente; idempotência. |
-| Recuperação de conflitos (Git real) | `tests/integration/conflict-recovery.integration.test.ts` | Reverter por caminho com fingerprint, recusa após edição posterior, reaplicação, marcadores de conflito, falhas injetadas (restauração, flags, remoção do stash) com recuperação na segunda tentativa, idempotência, stash do usuário preservado, backup pendente, persistência após reinício e isolamento entre repositórios. |
-| i18n | `tests/i18n/localization.test.ts` | Integridade das traduções e dos manifestos. |
+| Domain unit tests | `tests/unit/domain/` | Path normalization, exclude escaping, derived status, aggregate invariants, transaction state machine, directory split, menu candidate rules. |
+| Infrastructure unit tests | `tests/unit/infrastructure/` | Decoding of the `ls-files -v` letters (H, S, h, s), status/stash/worktree parsers, validation of corrupted registry and journal. |
+| Presentation unit tests | `tests/unit/presentation/` | Menu target resolution (Uri, SCM, arrays), owning repository with nesting, TreeView grouping, folder-first ordering, placeholder for fully hidden folders. |
+| Integration (real Git) | `tests/integration/filters.integration.test.ts` | The three mechanisms in temporary repositories; exclude preserving external lines; suspension and resumption; external flags; flag ownership; paths with spaces, accents and globs; persistence across instances; worktrees. |
+| Integration (real Git) | `tests/integration/protected-operations.integration.test.ts` | Pull without changes (no stash); restricted stash with flag restoration; staged and unstaged preserved on checkout; operation failure with full restoration; conflict on reapplication with stash kept; cancellation; "continue without stash" with confirmation; merge in progress; backup of untracked files; dirty editor; recovery of an interrupted transaction; protected branch switch. |
+| Reapplication of divergent flags (real Git) | `tests/integration/reapply-divergent.integration.test.ts` | Reapplication of Skip Worktree and Assume Unchanged after external flag removal; staged file not hidden; suspended entries and disabled repository ignored; pending transaction; idempotence. |
+| Conflict recovery (real Git) | `tests/integration/conflict-recovery.integration.test.ts` | Per-path revert with fingerprint, refusal after a later edit, reapplication, conflict markers, injected failures (restoration, flags, stash removal) with recovery on the second attempt, idempotence, user stash preserved, pending backup, persistence after restart, isolation between repositories. |
+| Revealing inside a hidden folder (real Git) | `tests/integration/reveal-within-directory.integration.test.ts` | Splitting a hidden folder into children when a file is revealed, and re-hiding it. |
+| Menu candidates (real Git) | `tests/integration/menu-candidates.integration.test.ts` | Candidate list across nested `.gitignore`, `info/exclude`, `core.excludesFile`, ignored directories and negations, tracked files matching a pattern, third-party flags, branch switches, worktrees and multiple repositories. |
+| i18n | `tests/i18n/localization.test.ts` | Integrity of translations and manifests. |
 
-Os testes de integração criam repositórios e remotos Git reais em diretórios temporários e os removem ao final. Eles exigem o `git` no `PATH`.
+Integration tests create real Git repositories and remotes in temporary directories and remove them at the end. They require `git` on the `PATH`.
 
-**Cobertura atual:** `pnpm run test:coverage` gera o relatório. A camada `src/extension.ts` é excluída. A camada de apresentação (TreeView e comandos) **não tem teste automatizado de Extension Host**, porque isso exige baixar o VS Code. Ela foi validada por um smoke test manual que ativa a extensão contra um repositório real e executa a TreeView e um comando de menu.
+**Current coverage:** `pnpm run test:coverage` generates the report. The `src/extension.ts` layer is excluded. The presentation layer (TreeView and commands) **has no automated Extension Host test**, because that requires downloading VS Code. It has not been validated in VS Code by an automated test, so the visual behavior of the menus, the tree and the placeholder should be checked manually.
 
-Gate obrigatório antes de qualquer entrega: `pnpm run check`.
+Mandatory gate before any delivery: `pnpm run check`.
 
-## Empacotamento (.vsix) e CI
+## Packaging (.vsix), CI and release
 
 ```bash
-pnpm run package     # gera gitveil.vsix (o projeto não tem dependências de runtime)
+pnpm run package     # generates gitveil.vsix (the project has no runtime dependencies)
 ```
 
-O `.vscodeignore` inclui `out/`, `l10n/`, `package.nls*.json` e `media/`, e exclui fontes, testes, configs e o `pnpm-lock.yaml`.
+`.vscodeignore` includes `out/`, `l10n/`, `package.nls*.json` and `media/`, and excludes sources, tests, configs and `pnpm-lock.yaml`.
 
-O `package.json` declara `"private": true` e **não** declara licença, porque ela ainda não foi escolhida. Antes de publicar no Marketplace, defina o `publisher` real e a licença; o `vsce` aceita a ausência de repositório e de licença somente com `--allow-missing-repository` e `--skip-license`, que já estão no script.
+The extension is published as `brederdev.gitveil` under the MIT license (see `LICENSE`). The `package.json` declares `"private": true` to prevent accidental publication to npm.
 
-O workflow `.github/workflows/ci.yml` roda em cada push na `main` e em cada pull request: instalação com `--frozen-lockfile --engine-strict`, lint, typecheck, testes de i18n, testes completos e build. Ele exige um repositório Git no GitHub para rodar.
+Workflows:
 
-## O que não foi implementado
+- `.github/workflows/ci.yml` runs on every push to `main` and on every pull request: install with `--frozen-lockfile --engine-strict`, lint, typecheck, i18n tests, full tests and build.
+- `.github/workflows/release.yml` runs when a tag `vX.Y.Z` is pushed. It runs the quality gate, packages the `.vsix`, checks that the tag matches the `package.json` version, publishes to the VS Marketplace with the `VSCE_PAT` secret, and only then creates the GitHub Release with the `.vsix` attached.
 
-- **Ações em lote por grupo** (ativar/suspender todos os itens de um mecanismo). A ação é opcional no requisito; hoje existe por repositório e por item.
-- **Integração com o menu Git nativo** (limitação de API, ver acima).
-- **Testes de Extension Host** (exigem download do VS Code).
-- **Testes automatizados de falha por permissão** (não reproduzíveis de forma confiável no Windows).
-- **Testes de arquivo removido após o cadastro** e de múltiplos repositórios no mesmo workspace. A lógica existe, mas não há teste de integração dedicado para esses dois cenários.
-- **Coordenação entre janelas do VS Code** (ver limitações).
+To publish a new version: update `version` in `package.json`, commit, and push a tag with the same number.
+
+## Not implemented
+
+- **Bulk actions per group** (enable/suspend all items of a mechanism). The action is optional in the requirement; today it exists per repository and per item.
+- **Integration with the native Git menu** (API limitation, see above).
+- **Extension Host tests** (they require downloading VS Code).
+- **Automated tests for permission failures** (not reliably reproducible on Windows).
+- **Tests for a file removed after being added** and for multiple repositories in the same workspace. The logic exists, but there is no dedicated integration test for these two scenarios.
+- **Coordination between VS Code windows** (see limitations).
