@@ -57,7 +57,7 @@ export const setRepositoryState = async (
         : vscode.l10n.t('Git Local Filters are suspended. Your items were kept.'),
     );
   }
-  await refreshAfterChange(deps);
+  await refreshAfterChange(deps, [ context.root ]);
 };
 
 export const registerRepositoryCommands = (

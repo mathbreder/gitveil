@@ -105,7 +105,7 @@ export const runProtectedOperation = async (
     const enabled = deps.tree.findRepository(context)?.snapshot.enabled ?? true;
     await deps.services.setRepositoryFilters.execute(context, enabled);
   }
-  await refreshAfterChange(deps);
+  await refreshAfterChange(deps, [ context.root ]);
 };
 
 export const protectedPull = async (deps: CommandDeps, args: readonly unknown[]): Promise<void> => {
@@ -211,7 +211,7 @@ export const revertConflictedStash = async (
       notifyInfo(deps, vscode.l10n.t('There is no conflicted stash to revert.'));
       break;
   }
-  await refreshAfterChange(deps);
+  await refreshAfterChange(deps, [ context.root ]);
 };
 
 export const recoverInterruptedOperation = async (
@@ -268,7 +268,7 @@ export const recoverInterruptedOperation = async (
       informLocalPrevailed(outcome.localPrevailed);
       break;
   }
-  await refreshAfterChange(deps);
+  await refreshAfterChange(deps, [ context.root ]);
 };
 
 export const registerProtectedCommands = (

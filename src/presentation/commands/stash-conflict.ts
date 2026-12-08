@@ -58,7 +58,7 @@ const recoverAndReport = async (
       notifyInfo(deps, vscode.l10n.t('There is no interrupted operation to recover.'));
       break;
   }
-  await refreshAfterChange(deps);
+  await refreshAfterChange(deps, [ context.root ]);
 
   return stillConflicted;
 };
@@ -85,7 +85,7 @@ const revertAndReport = async (
           await reoffer(stillConflicted);
         }
       } else {
-        await refreshAfterChange(deps);
+        await refreshAfterChange(deps, [ context.root ]);
       }
       break;
     }
@@ -93,11 +93,11 @@ const revertAndReport = async (
       notifyError(
         vscode.l10n.t('Could not revert the stash: {0}. The journal was kept.', outcome.detail),
       );
-      await refreshAfterChange(deps);
+      await refreshAfterChange(deps, [ context.root ]);
       break;
     case 'none':
       notifyInfo(deps, vscode.l10n.t('There is no conflicted stash to revert.'));
-      await refreshAfterChange(deps);
+      await refreshAfterChange(deps, [ context.root ]);
       break;
     case 'refused':
       notifyError(
@@ -106,7 +106,7 @@ const revertAndReport = async (
           outcome.paths.join(', '),
         ),
       );
-      await refreshAfterChange(deps);
+      await refreshAfterChange(deps, [ context.root ]);
       break;
   }
 };

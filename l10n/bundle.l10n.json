@@ -143,5 +143,16 @@
   "Choose the branch to switch to with GitVeil": "Choose the branch to switch to with GitVeil",
   "Switch with GitVeil": "Switch with GitVeil",
   "The branch switch failed. Local changes in files managed by GitVeil may be blocking it.": "The branch switch failed. Local changes in files managed by GitVeil may be blocking it.",
-  "Some local content could not be restored automatically and was kept in a backup: {0}": "Some local content could not be restored automatically and was kept in a backup: {0}"
+  "Some local content could not be restored automatically and was kept in a backup: {0}": "Some local content could not be restored automatically and was kept in a backup: {0}",
+  "\"{0}\" is outside the current workspace.": "\"{0}\" is outside the current workspace.",
+  "\"{0}\" is outside any Git repository in this workspace.": "\"{0}\" is outside any Git repository in this workspace.",
+  "\"{0}\" belongs to a repository that was removed from the workspace.": "\"{0}\" belongs to a repository that was removed from the workspace.",
+  "\"{0}\" could not be matched unambiguously to a single Git repository.": "\"{0}\" could not be matched unambiguously to a single Git repository.",
+  "\"{0}\" is not a valid GitVeil target.": "\"{0}\" is not a valid GitVeil target.",
+  "{0} item(s) registered in {1}: {2}.": "{0} item(s) registered in {1}: {2}.",
+  "{0} item(s) hidden ({1}). Files were not changed.": "{0} item(s) hidden ({1}). Files were not changed.",
+  "{0} item(s) revealed ({1}). Files were not changed.": "{0} item(s) revealed ({1}). Files were not changed.",
+  "\"{0}\" is not hidden by GitVeil.": "\"{0}\" is not hidden by GitVeil.",
+  "\"{0}\" belongs to another repository ({1}), not {2}.": "\"{0}\" belongs to another repository ({1}), not {2}.",
+  "\"{0}\" is a folder. End the path with / to hide a directory.": "\"{0}\" is a folder. End the path with / to hide a directory."
 }

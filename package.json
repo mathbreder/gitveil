@@ -451,11 +451,13 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "build:extension-host": "tsc -p tsconfig.extension-host.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:extension-host": "pnpm run build && pnpm run build:extension-host && node out-tests/tests/extension-host/run.js",
     "l10n:extract": "vscode-l10n-dev export --outDir l10n \"src/**/*.ts\"",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build",
     "package": "pnpm run build && vsce package --no-dependencies --out gitveil.vsix"
@@ -475,6 +477,7 @@
     "@vitest/coverage-v8": "^5.1.0",
     "@vscode/l10n": "^0.0.18",
     "@vscode/l10n-dev": "^0.0.35",
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "eslint": "9.39.5",
     "eslint-config-next": "^16.4.6",

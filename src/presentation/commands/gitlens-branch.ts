@@ -1,17 +1,18 @@
 import * as vscode from 'vscode';
 
+import { sameRepositoryRoot } from '../shared/repository-identity';
 import { type RepositoryNode } from '../tree/tree-model';
 
-import { CASE_INSENSITIVE, type CommandDeps, notifyError, notifyInfo } from './command-context';
+import {
+  CASE_INSENSITIVE,
+  type CommandDeps,
+  ensureRepositoriesLoaded,
+  notifyError,
+  notifyInfo,
+} from './command-context';
 import { type BranchTarget, branchTargetFromNode } from './gitlens-branch-target';
 import { runProtectedOperation } from './protected-commands';
 import { registerCommand } from './register-command';
-
-const normalizePath = (path: string): string => {
-  const slashes = path.replace(/\\/g, '/').replace(/\/+$/, '');
-
-  return CASE_INSENSITIVE ? slashes.toLowerCase() : slashes;
-};
 
 const checkoutFromGitLens = async (deps: CommandDeps, node: unknown): Promise<void> => {
   const target: BranchTarget | undefined = branchTargetFromNode(node);
@@ -37,16 +38,10 @@ const checkoutFromGitLens = async (deps: CommandDeps, node: unknown): Promise<vo
 
     return;
   }
-  const findRepository = (): RepositoryNode | undefined =>
-    deps.tree
-      .repositoryNodes()
-      .find((candidate) =>
-        normalizePath(candidate.context.root) === normalizePath(target.repoPath));
-  let repository = findRepository();
-  if (repository === undefined) {
-    await deps.tree.refresh();
-    repository = findRepository();
-  }
+  const caseInsensitive = deps.caseInsensitive ?? CASE_INSENSITIVE;
+  const repositories = await ensureRepositoriesLoaded(deps);
+  const repository: RepositoryNode | undefined = repositories.find((candidate) =>
+    sameRepositoryRoot(candidate.context.root, target.repoPath, caseInsensitive));
   if (repository === undefined) {
     deps.log(`GitLens checkout: no GitVeil repository matches ${target.repoPath}.`);
     notifyError(vscode.l10n.t('No Git repository was found in this workspace.'));

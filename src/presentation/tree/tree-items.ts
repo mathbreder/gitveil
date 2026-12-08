@@ -1,10 +1,15 @@
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
 import * as vscode from 'vscode';
 
 import { type FilterEntry, type FilterMechanism } from '../../domain/filter-entry';
 import { targetLabel } from '../../domain/filter-target';
 import { operationTitle } from '../shared/messages';
+import {
+  isCaseInsensitivePlatform,
+  pathBasename,
+  repositoryIdentityKey,
+} from '../shared/repository-identity';
 
 import {
   countProblems,
@@ -21,6 +26,64 @@ import {
 import { entryStatusPresentation, statusDescription } from './tree-status';
 
 export const HIDDEN_FILES_VIEW_ID = 'gitveil.hiddenFiles';
+
+const repoScopedId = (
+  root: string,
+  kind: string,
+  suffix: string,
+  caseInsensitive: boolean,
+): string => `${kind}:${repositoryIdentityKey(root, caseInsensitive)}:${suffix}`;
+
+const recoveryActionId = (node: RecoveryActionNode, caseInsensitive: boolean): string => {
+  const txId = node.repository.snapshot.recovery?.transactionId ?? 'pending';
+
+  return repoScopedId(
+    node.repository.context.root,
+    'recovery-action',
+    `${txId}:${node.action}`,
+    caseInsensitive,
+  );
+};
+
+const statusNodeId = (
+  node: MessageNode | PlaceholderNode,
+): string =>
+  node.kind === 'placeholder'
+    ? `placeholder:${node.id ?? node.text}`
+    : `message:${node.id ?? `${node.tone}:${node.text}`}`;
+
+export const treeItemId = (
+  node: TreeNode,
+  caseInsensitive: boolean = isCaseInsensitivePlatform(),
+): string => {
+  switch (node.kind) {
+    case 'repository':
+      return `repo:${repositoryIdentityKey(node.context.root, caseInsensitive)}`;
+    case 'entry':
+      return repoScopedId(node.context.root, 'entry', node.inspected.entry.id, caseInsensitive);
+    case 'folder':
+      return repoScopedId(node.context.root, 'folder', node.path, caseInsensitive);
+    case 'external':
+      return repoScopedId(
+        node.context.root,
+        'external',
+        `${node.mechanism}:${node.rawValue}`,
+        caseInsensitive,
+      );
+    case 'recovery':
+      return repoScopedId(
+        node.repository.context.root,
+        'recovery',
+        node.recovery.transactionId,
+        caseInsensitive,
+      );
+    case 'recovery-action':
+      return recoveryActionId(node, caseInsensitive);
+    case 'placeholder':
+    case 'message':
+      return statusNodeId(node);
+  }
+};
 
 export const mechanismTitle = (mechanism: FilterMechanism): string => {
   switch (mechanism) {
@@ -62,9 +125,10 @@ export const hiddenFilesDescription = (): string =>
 
 const repositoryItem = (node: RepositoryNode): vscode.TreeItem => {
   const item = new vscode.TreeItem(
-    basename(node.context.root),
+    node.displayLabel ?? pathBasename(node.context.root),
     vscode.TreeItemCollapsibleState.Expanded,
   );
+  item.id = treeItemId(node);
   const enabled = node.snapshot.enabled;
   const problems = countProblems(node.snapshot);
   item.description = enabled ? vscode.l10n.t('filters active') : vscode.l10n.t('filters suspended');
@@ -92,6 +156,7 @@ const entryItem = (node: EntryNode): vscode.TreeItem => {
     label,
     isFolder ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None,
   );
+  item.id = treeItemId(node);
   item.description = `${statusDescription(inspected.status)} · ${mechanismSummary(inspected.entry)}`;
   const lines = [ `**${fullPath}**`, presentation.label, mechanismTooltip(inspected.entry.mechanism) ];
   if (inspected.entry.lastError !== undefined) {
@@ -114,6 +179,7 @@ const entryItem = (node: EntryNode): vscode.TreeItem => {
 
 const folderItem = (node: FolderNode): vscode.TreeItem => {
   const item = new vscode.TreeItem(node.name, vscode.TreeItemCollapsibleState.Expanded);
+  item.id = treeItemId(node);
   item.tooltip = node.path;
   item.iconPath = new vscode.ThemeIcon('folder');
   item.contextValue = 'gitveil.folder';
@@ -123,6 +189,7 @@ const folderItem = (node: FolderNode): vscode.TreeItem => {
 
 const externalItem = (node: ExternalNode): vscode.TreeItem => {
   const item = new vscode.TreeItem(node.label, vscode.TreeItemCollapsibleState.None);
+  item.id = treeItemId(node);
   item.description = vscode.l10n.t('external');
   item.tooltip = vscode.l10n.t(
     'Created outside GitVeil. It is shown for information only and is never removed by GitVeil.',
@@ -141,6 +208,7 @@ const MESSAGE_ICONS: Readonly<Record<MessageNode['tone'], string>> = {
 
 const messageItem = (node: MessageNode): vscode.TreeItem => {
   const item = new vscode.TreeItem(node.text, vscode.TreeItemCollapsibleState.None);
+  item.id = treeItemId(node);
   item.iconPath = new vscode.ThemeIcon(MESSAGE_ICONS[node.tone]);
   item.contextValue = 'gitveil.message';
 
@@ -154,6 +222,7 @@ const recoveryItem = (node: RecoveryNode): vscode.TreeItem => {
     vscode.l10n.t('Pending recovery'),
     vscode.TreeItemCollapsibleState.Expanded,
   );
+  item.id = treeItemId(node);
   item.description = `${operationTitle(recovery.operation)} · ${vscode.l10n.t('{0} file(s)', count)}`;
   item.tooltip = [
     `${vscode.l10n.t('Transaction')}: ${recovery.transactionId}`,
@@ -179,34 +248,40 @@ const actionItem = (
 };
 
 const recoveryActionItem = (node: RecoveryActionNode): vscode.TreeItem => {
-  switch (node.action) {
-    case 'recover':
-      return actionItem(
-        vscode.l10n.t('Recover local content'),
-        'history',
-        { command: 'gitveil.recoverTransaction', title: '', arguments: [ node.repository ] },
-      );
-    case 'revert':
-      return actionItem(
-        vscode.l10n.t('Revert stash application'),
-        'discard',
-        { command: 'gitveil.revertConflictedStash', title: '', arguments: [ node.repository ] },
-      );
-    case 'backup':
-      return actionItem(
-        vscode.l10n.t('Open backup folder'),
-        'folder-opened',
-        {
-          command: 'revealFileInOS',
-          title: '',
-          arguments: [ vscode.Uri.file(node.backupDirectory ?? '') ],
-        },
-      );
-  }
+  const item = (() => {
+    switch (node.action) {
+      case 'recover':
+        return actionItem(
+          vscode.l10n.t('Recover local content'),
+          'history',
+          { command: 'gitveil.recoverTransaction', title: '', arguments: [ node.repository ] },
+        );
+      case 'revert':
+        return actionItem(
+          vscode.l10n.t('Revert stash application'),
+          'discard',
+          { command: 'gitveil.revertConflictedStash', title: '', arguments: [ node.repository ] },
+        );
+      case 'backup':
+        return actionItem(
+          vscode.l10n.t('Open backup folder'),
+          'folder-opened',
+          {
+            command: 'revealFileInOS',
+            title: '',
+            arguments: [ vscode.Uri.file(node.backupDirectory ?? '') ],
+          },
+        );
+    }
+  })();
+  item.id = treeItemId(node);
+
+  return item;
 };
 
 const placeholderItem = (node: PlaceholderNode): vscode.TreeItem => {
   const item = new vscode.TreeItem(node.text, vscode.TreeItemCollapsibleState.None);
+  item.id = treeItemId(node);
   item.iconPath = new vscode.ThemeIcon('file');
 
   return item;

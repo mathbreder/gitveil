@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
 
 import { type SwitchBlocker } from '../../application/usecases/inspect-repository';
+import { sameRepositoryRoot } from '../shared/repository-identity';
 
-import { type CommandDeps } from './command-context';
+import { CASE_INSENSITIVE, type CommandDeps } from './command-context';
 import { runProtectedOperation } from './protected-commands';
 
 const pickBlockedBranch = async (
@@ -24,7 +25,10 @@ const pickBlockedBranch = async (
 
 export const offerProtectedSwitch = async (deps: CommandDeps, root: string): Promise<void> => {
   await deps.tree.refresh();
-  const node = deps.tree.repositoryNodes().find((candidate) => candidate.context.root === root);
+  const caseInsensitive = deps.caseInsensitive ?? CASE_INSENSITIVE;
+  const node = deps.tree
+    .repositoryNodes()
+    .find((candidate) => sameRepositoryRoot(candidate.context.root, root, caseInsensitive));
   if (node === undefined) {
     deps.log(`Failed checkout in ${root}: repository not found in the tree after refresh.`);
 

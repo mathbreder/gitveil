@@ -57,6 +57,7 @@ To test in VS Code: open the project folder, run `pnpm run build` and press **F5
 | `pnpm run typecheck` | `tsc --noEmit` with `strict` and extra type-safety options. |
 | `pnpm run test` | Vitest tests (unit, integration with real Git, and i18n). |
 | `pnpm run test:coverage` | Tests with a coverage report (`coverage/`). |
+| `pnpm run test:extension-host` | Compiles and runs the real VS Code Extension Host multi-repository regression suite with an isolated profile. |
 | `pnpm run build` | Compiles to `out/`. |
 | `pnpm run check` | `lint` + `typecheck` + `test` + `build`. It is the gate required before any delivery. |
 | `pnpm run l10n:extract` | Extracts the `vscode.l10n.t(...)` messages to `l10n/bundle.l10n.json`. |
@@ -93,7 +94,20 @@ Right-click a file or folder in the **Explorer**, the **editor tab**, the **text
 - **GitVeil: Hide file** / **GitVeil: Hide folder** appear for paths that Git tracks or does not ignore. Paths already ignored by an external rule (`.gitignore`, `.git/info/exclude`, global ignore file) show no GitVeil option.
 - **GitVeil: Reveal file** / **GitVeil: Reveal folder** appear for paths that GitVeil manages, even when an external rule also covers them. Revealing never removes the external rule.
 
-Multiple selection is supported. The repository that owns each file is identified automatically, including in multi-root workspaces and nested repositories.
+Multiple selection is supported. The repository that owns each file is identified automatically against live workspace inventory, including in multi-root workspaces and nested repositories.
+
+### Multi-repository and multi-root workspaces
+
+GitVeil supports multiple repositories in the same VS Code window with isolated per-repository state and deterministic updates:
+
+- **Supported layouts:** independent repositories in multi-root workspaces, a non-Git parent workspace folder containing sibling repositories, nested repositories, Git worktrees (`git worktree`), and Git submodules.
+- **Reactive lifecycle:** adding or removing workspace folders, opening or closing repositories in VS Code's built-in Git, and late Git extension activation refresh the **Hidden Files** view and menu contexts automatically without restarting VS Code.
+- **Duplicate names and stable tree IDs:** repositories with the same folder name (for example `team-a/service` and `team-b/service`) are disambiguated with parent path segments, and every TreeView node uses a repository-scoped ID.
+- **Target ownership and boundaries:** command targets are resolved against live repository ownership using the deepest verified Git root. Nested repository targets never fall through to a parent repository; targets outside the current workspace, inside removed repositories, or on a repository root itself are rejected with clear feedback and never mutate another repository.
+- **Per-repository fault isolation and refresh serialization:** a corrupted or unreadable repository reports an error item in the view without blocking healthy repositories or clearing their menu contexts. Overlapping refresh events are serialized and coalesced so stale snapshots cannot overwrite newer state.
+- **Partial multi-selections and SCM sync:** mixed selections report repository-qualified successes, rejections, cancellations, and failures explicitly, and refresh only the affected native Git repositories when `vscode.git` exposes `status()` (falling back safely to `git.refresh` when unavailable).
+- **OS path matching:** repository identities and path containment are case-insensitive on Windows (`win32`) and case-sensitive on Linux and macOS by default.
+- **Known limitation:** deeply nested repositories several levels below a non-Git workspace folder require VS Code's built-in Git (`vscode.git`) to open them or explicit workspace folder registration; direct workspace folders and immediate child sibling repositories are also scanned directly.
 
 ### Adding from the extension
 
@@ -288,20 +302,23 @@ pnpm run test
 |---|---|---|
 | Domain unit tests | `tests/unit/domain/` | Path normalization, exclude escaping, derived status, aggregate invariants, transaction state machine, directory split, menu candidate rules. |
 | Infrastructure unit tests | `tests/unit/infrastructure/` | Decoding of the `ls-files -v` letters (H, S, h, s), status/stash/worktree parsers, validation of corrupted registry and journal. |
-| Presentation unit tests | `tests/unit/presentation/` | Menu target resolution (Uri, SCM, arrays), owning repository with nesting, TreeView grouping, folder-first ordering, placeholder for fully hidden folders. |
+| Presentation unit tests | `tests/unit/presentation/` | Menu target resolution (Uri, SCM, arrays), OS-aware repository identities and duplicate disambiguation, per-repo menu context isolation, reactive repository lifecycle, serialized refresh coordination, live target ownership, native Git refresh adapter, partial selection reporting, TreeView grouping, folder-first ordering, placeholder for fully hidden folders. |
 | Integration (real Git) | `tests/integration/filters.integration.test.ts` | The three mechanisms in temporary repositories; exclude preserving external lines; suspension and resumption; external flags; flag ownership; paths with spaces, accents and globs; persistence across instances; worktrees. |
 | Integration (real Git) | `tests/integration/protected-operations.integration.test.ts` | Pull without changes (no stash); restricted stash with flag restoration; staged and unstaged preserved on checkout; operation failure with full restoration; conflict on reapplication with stash kept; cancellation; "continue without stash" with confirmation; merge in progress; backup of untracked files; dirty editor; recovery of an interrupted transaction; protected branch switch. |
 | Reapplication of divergent flags (real Git) | `tests/integration/reapply-divergent.integration.test.ts` | Reapplication of Skip Worktree and Assume Unchanged after external flag removal; staged file not hidden; suspended entries and disabled repository ignored; pending transaction; idempotence. |
 | Conflict recovery (real Git) | `tests/integration/conflict-recovery.integration.test.ts` | Per-path revert with fingerprint, refusal after a later edit, reapplication, conflict markers, injected failures (restoration, flags, stash removal) with recovery on the second attempt, idempotence, user stash preserved, pending backup, persistence after restart, isolation between repositories. |
 | Revealing inside a hidden folder (real Git) | `tests/integration/reveal-within-directory.integration.test.ts` | Splitting a hidden folder into children when a file is revealed, and re-hiding it. |
 | Menu candidates (real Git) | `tests/integration/menu-candidates.integration.test.ts` | Candidate list across nested `.gitignore`, `info/exclude`, `core.excludesFile`, ignored directories and negations, tracked files matching a pattern, third-party flags, branch switches, worktrees and multiple repositories. |
+| Extension Host (real VS Code) | `tests/extension-host/` | Real VS Code Extension Host multi-root workspace with duplicate names, nested repository, sibling repositories, worktrees, submodule, corrupted repository fault isolation, mixed multi-selection with outside-workspace rejection, dynamic workspace folder add/remove, and concurrent refreshes. |
 | i18n | `tests/i18n/localization.test.ts` | Integrity of translations and manifests. |
 
 Integration tests create real Git repositories and remotes in temporary directories and remove them at the end. They require `git` on the `PATH`.
 
-**Current coverage:** `pnpm run test:coverage` generates the report. The `src/extension.ts` layer is excluded. The presentation layer (TreeView and commands) **has no automated Extension Host test**, because that requires downloading VS Code. It has not been validated in VS Code by an automated test, so the visual behavior of the menus, the tree and the placeholder should be checked manually.
+Extension Host tests (`pnpm run test:extension-host`) launch VS Code with disposable `--user-data-dir` and `--extensions-dir` folders and temporary repositories under `os.tmpdir()`. On Windows, the runner uses a local `Code.exe` when present (set `VSCODE_EXECUTABLE_PATH` to override, or `GITVEIL_DOWNLOAD_VSCODE=1` to download via `@vscode/test-electron`). On Linux CI (`ubuntu-latest`), run under `xvfb-run -a`. Local end-to-end Extension Host runs are validated on Windows; Linux CI runs via GitHub Actions and cross-platform path behavior is covered by unit tests (macOS Extension Host execution has not been run locally).
 
-Mandatory gate before any delivery: `pnpm run check`.
+**Current coverage:** `pnpm run test:coverage` generates the report. The `src/extension.ts` layer is excluded from Vitest unit coverage and exercised by `tests/extension-host/`. Visual menu layout and context-menu visibility in the VS Code UI should still be spot-checked manually when changing `package.json` `when` clauses.
+
+Mandatory gate before any delivery: `pnpm run check` (plus `pnpm run test:extension-host` when changing presentation/lifecycle code).
 
 ## Packaging (.vsix), CI and release
 
@@ -309,13 +326,13 @@ Mandatory gate before any delivery: `pnpm run check`.
 pnpm run package     # generates gitveil.vsix (the project has no runtime dependencies)
 ```
 
-`.vscodeignore` includes `out/`, `l10n/`, `package.nls*.json` and `media/`, and excludes sources, tests, configs and `pnpm-lock.yaml`.
+`.vscodeignore` includes `out/`, `l10n/`, `package.nls*.json` and `media/`, and excludes sources, tests, `out-tests/`, configs and `pnpm-lock.yaml`.
 
 The extension is published as `brederdev.gitveil` under the MIT license (see `LICENSE`). The `package.json` declares `"private": true` to prevent accidental publication to npm.
 
 Workflows:
 
-- `.github/workflows/ci.yml` runs on every push to `main` and on every pull request: install with `--frozen-lockfile --engine-strict`, lint, typecheck, i18n tests, full tests and build.
+- `.github/workflows/ci.yml` runs on every push to `main` and on every pull request: `check` (install with `--frozen-lockfile --engine-strict`, lint, typecheck, i18n tests, full Vitest suite, and build) and `extension-host` (`xvfb-run -a pnpm run test:extension-host` on `ubuntu-latest`).
 - `.github/workflows/release.yml` runs when a tag `vX.Y.Z` is pushed. It runs the quality gate, packages the `.vsix`, checks that the tag matches the `package.json` version, publishes to the VS Marketplace with the `VSCE_PAT` secret, and only then creates the GitHub Release with the `.vsix` attached.
 
 To publish a new version: update `version` in `package.json`, commit, and push a tag with the same number.
@@ -324,7 +341,6 @@ To publish a new version: update `version` in `package.json`, commit, and push a
 
 - **Bulk actions per group** (enable/suspend all items of a mechanism). The action is optional in the requirement; today it exists per repository and per item.
 - **Integration with the native Git menu** (API limitation, see above).
-- **Extension Host tests** (they require downloading VS Code).
 - **Automated tests for permission failures** (not reliably reproducible on Windows).
-- **Tests for a file removed after being added** and for multiple repositories in the same workspace. The logic exists, but there is no dedicated integration test for these two scenarios.
+- **Tests for a file removed after being added** (handled at runtime as `missing`, without a dedicated integration test).
 - **Coordination between VS Code windows** (see limitations).

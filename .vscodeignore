@@ -5,6 +5,7 @@ coverage/**
 node_modules/**
 src/**
 tests/**
+out-tests/**
 l10n/**/*.md
 **/*.map
 **/*.ts
