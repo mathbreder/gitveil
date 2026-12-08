@@ -12,6 +12,7 @@ export type RepositoryNode = {
   readonly kind: 'repository';
   readonly context: RepositoryContext;
   readonly snapshot: RepositorySnapshot;
+  readonly displayLabel?: string;
 };
 
 export type ExternalNode = {
@@ -19,6 +20,7 @@ export type ExternalNode = {
   readonly context: RepositoryContext;
   readonly mechanism: FilterMechanism;
   readonly label: string;
+  readonly rawValue: string;
 };
 
 export type EntryNode = {
@@ -39,12 +41,14 @@ export type FolderNode = {
 export type PlaceholderNode = {
   readonly kind: 'placeholder';
   readonly text: string;
+  readonly id?: string;
 };
 
 export type MessageNode = {
   readonly kind: 'message';
   readonly text: string;
   readonly tone: 'error' | 'info' | 'warning';
+  readonly id?: string;
 };
 
 export type SwitchWarning = {
@@ -118,12 +122,19 @@ export const externalsFor = (
       context,
       mechanism,
       label: line,
+      rawValue: line,
     }));
   }
 
   return snapshot.externalFlags
     .filter((flag) => isExternalFor(flag, mechanism))
-    .map((flag) => ({ kind: 'external', context, mechanism, label: flag.path }));
+    .map((flag) => ({
+      kind: 'external',
+      context,
+      mechanism,
+      label: flag.path,
+      rawValue: flag.path,
+    }));
 };
 
 export const recoveryActionsFor = (node: RecoveryNode): RecoveryActionNode[] => {

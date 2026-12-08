@@ -1,18 +1,33 @@
+import {
+  normalizePathSeparators,
+  repositoryIdentityKey,
+} from './repository-identity';
+
 export type RepositoryRef = {
   readonly root: string;
 };
 
-const toSlashes = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '');
+const isRootPrefix = (normalized: string): boolean =>
+  normalized === '/' || /^[A-Za-z]:\/$/.test(normalized);
 
 export const relativeInsideRoot = (
   root: string,
   fsPath: string,
   caseInsensitive: boolean,
 ): string | undefined => {
-  const rootPath = toSlashes(root);
-  const filePath = toSlashes(fsPath);
-  const rootKey = caseInsensitive ? rootPath.toLowerCase() : rootPath;
-  const fileKey = caseInsensitive ? filePath.toLowerCase() : filePath;
+  const rootPath = normalizePathSeparators(root);
+  const filePath = normalizePathSeparators(fsPath);
+  const rootKey = repositoryIdentityKey(rootPath, caseInsensitive);
+  const fileKey = repositoryIdentityKey(filePath, caseInsensitive);
+
+  if (isRootPrefix(rootPath)) {
+    if (!fileKey.startsWith(rootKey) || fileKey.length <= rootKey.length) {
+      return undefined;
+    }
+
+    return filePath.slice(rootPath.length);
+  }
+
   if (!fileKey.startsWith(`${rootKey}/`)) {
     return undefined;
   }
@@ -21,20 +36,27 @@ export const relativeInsideRoot = (
   return tail.length > 0 ? tail : undefined;
 };
 
+export const findOwningRepositories = <T extends RepositoryRef>(
+  fsPath: string,
+  repositories: readonly T[],
+  caseInsensitive: boolean,
+): T[] => {
+  const matching = repositories
+    .filter(
+      (repository) => relativeInsideRoot(repository.root, fsPath, caseInsensitive) !== undefined,
+    )
+    .map((repository) => ({
+      repository,
+      normalizedLength: normalizePathSeparators(repository.root).length,
+    }));
+
+  matching.sort((left, right) => right.normalizedLength - left.normalizedLength);
+
+  return matching.map((item) => item.repository);
+};
+
 export const findOwningRepository = <T extends RepositoryRef>(
   fsPath: string,
   repositories: readonly T[],
   caseInsensitive: boolean,
-): T | undefined => {
-  let best: T | undefined;
-  for (const repository of repositories) {
-    if (relativeInsideRoot(repository.root, fsPath, caseInsensitive) === undefined) {
-      continue;
-    }
-    if (best === undefined || repository.root.length > best.root.length) {
-      best = repository;
-    }
-  }
-
-  return best;
-};
+): T | undefined => findOwningRepositories(fsPath, repositories, caseInsensitive)[0];
