@@ -43,3 +43,26 @@ jobs:
 
       - name: Build
         run: pnpm run build
+
+  extension-host:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies (reproducible)
+        run: pnpm install --frozen-lockfile --engine-strict
+
+      - name: Run Extension Host tests
+        run: xvfb-run -a pnpm run test:extension-host

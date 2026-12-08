@@ -2,7 +2,7 @@ import { eslintConfigs, getEslintImportConfig } from '@mathbreder/eslint-config'
 
 export default eslintConfigs.defineConfig([
   {
-    ignores: [ 'out/**', 'coverage/**', 'node_modules/**', '*.vsix', 'l10n/**' ],
+    ignores: [ 'out/**', 'out-tests/**', 'coverage/**', 'node_modules/**', '*.vsix', 'l10n/**', '.vscode-test/**' ],
   },
   ...eslintConfigs.baseConfig,
   ...eslintConfigs.typeCheckedConfig,

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": "out-tests",
+    "declaration": false,
+    "sourceMap": true
+  },
+  "include": ["tests/extension-host/**/*.ts"],
+  "exclude": ["node_modules", "out", "out-tests", "coverage"]
+}
