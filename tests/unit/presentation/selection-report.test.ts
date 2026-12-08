@@ -47,6 +47,7 @@ const defaultSettings = (): GitVeilSettings => ({
 const createScenario = (options: {
   readonly repos: readonly RepositoryLocation[];
   readonly workspaceFolders: readonly string[];
+  readonly directoryPaths?: ReadonlySet<string>;
   readonly entriesByRoot?: ReadonlyMap<string, readonly string[]>;
   readonly hideBehavior?: (
     context: RepositoryContext,
@@ -89,11 +90,16 @@ const createScenario = (options: {
 
       return Promise.resolve(undefined);
     });
-  const statSpy = vi.spyOn(vscode.workspace.fs, 'stat').mockResolvedValue({
-    type: vscode.FileType.File,
-    ctime: 0,
-    mtime: 0,
-    size: 10,
+  const statSpy = vi.spyOn(vscode.workspace.fs, 'stat').mockImplementation((uri) => {
+    const path = uri.fsPath.replace(/\\/g, '/').replace(/\/+$/, '');
+    const isDir = options.directoryPaths?.has(path) === true;
+
+    return Promise.resolve({
+      type: isDir ? vscode.FileType.Directory : vscode.FileType.File,
+      ctime: 0,
+      mtime: 0,
+      size: isDir ? 0 : 10,
+    });
   });
 
   const inspection = {
@@ -436,6 +442,44 @@ describe('multi-repository partial selection reporting', () => {
       '"repo-b: unmanaged.json" is not hidden by GitVeil.',
     ]);
 
+    scenario.cleanup();
+  });
+
+  it('rejects typed folder path without trailing slash instead of broadening to recursive directory hide', async () => {
+    const repo = loc('/ws/app');
+    const mutated: Array<{ readonly root: string; readonly target: HideTarget }> = [];
+
+    const scenario = createScenario({
+      repos: [ repo ],
+      workspaceFolders: [ repo.root ],
+      directoryPaths: new Set([ '/ws/app/src' ]),
+      hideBehavior: (context, target) => {
+        mutated.push({ root: context.root, target });
+
+        return Promise.resolve({ kind: 'hidden', mechanism: 'skip-worktree' });
+      },
+    });
+
+    const quickPickSpy = vi
+      .spyOn(vscode.window, 'showQuickPick')
+      .mockResolvedValueOnce({ label: 'type', id: 'type' } as never)
+      .mockResolvedValueOnce({ label: 'type', id: 'type' } as never);
+    const inputSpy = vi
+      .spyOn(vscode.window, 'showInputBox')
+      .mockResolvedValueOnce('src')
+      .mockResolvedValueOnce('src/');
+
+    await hideFiles(scenario.deps, []);
+    expect(mutated).toEqual([]);
+    const expectedMismatch = '"src" is a folder. End the path with / to hide a directory.';
+    expect(scenario.errorMessages).toEqual([ expectedMismatch ]);
+
+    await hideFiles(scenario.deps, []);
+    const expectedDir = { root: repo.root, target: { kind: 'directory', path: 'src' } };
+    expect(mutated).toEqual([ expectedDir ]);
+
+    quickPickSpy.mockRestore();
+    inputSpy.mockRestore();
     scenario.cleanup();
   });
 });

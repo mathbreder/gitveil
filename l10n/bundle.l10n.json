@@ -153,5 +153,6 @@
   "{0} item(s) hidden ({1}). Files were not changed.": "{0} item(s) hidden ({1}). Files were not changed.",
   "{0} item(s) revealed ({1}). Files were not changed.": "{0} item(s) revealed ({1}). Files were not changed.",
   "\"{0}\" is not hidden by GitVeil.": "\"{0}\" is not hidden by GitVeil.",
-  "\"{0}\" belongs to another repository ({1}), not {2}.": "\"{0}\" belongs to another repository ({1}), not {2}."
+  "\"{0}\" belongs to another repository ({1}), not {2}.": "\"{0}\" belongs to another repository ({1}), not {2}.",
+  "\"{0}\" is a folder. End the path with / to hide a directory.": "\"{0}\" is a folder. End the path with / to hide a directory."
 }

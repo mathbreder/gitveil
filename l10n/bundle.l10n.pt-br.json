@@ -153,5 +153,6 @@
   "{0} item(s) hidden ({1}). Files were not changed.": "{0} item(s) oculto(s) ({1}). Nenhum arquivo foi alterado.",
   "{0} item(s) revealed ({1}). Files were not changed.": "{0} item(s) revelado(s) ({1}). Nenhum arquivo foi alterado.",
   "\"{0}\" is not hidden by GitVeil.": "\"{0}\" não está oculto pela GitVeil.",
-  "\"{0}\" belongs to another repository ({1}), not {2}.": "\"{0}\" pertence a outro repositório ({1}), e não a {2}."
+  "\"{0}\" belongs to another repository ({1}), not {2}.": "\"{0}\" pertence a outro repositório ({1}), e não a {2}.",
+  "\"{0}\" is a folder. End the path with / to hide a directory.": "\"{0}\" é uma pasta. Termine o caminho com / para ocultar um diretório."
 }

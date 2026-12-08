@@ -532,10 +532,18 @@ const validateTypedOwnership = async (
     return undefined;
   }
 
-  return {
-    context: resolved.context,
-    target: target.kind === 'directory' ? target : resolved.target,
-  };
+  if (target.kind === 'file' && resolved.target.kind === 'directory') {
+    reportFailure(
+      vscode.l10n.t(
+        '"{0}" is a folder. End the path with / to hide a directory.',
+        targetLabel(target),
+      ),
+    );
+
+    return undefined;
+  }
+
+  return { context: resolved.context, target };
 };
 
 const hideTypedPath = async (deps: CommandDeps): Promise<void> => {
