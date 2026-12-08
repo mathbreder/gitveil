@@ -18,6 +18,7 @@ import {
   pathBasename,
   repositoryDisplayNames,
   repositoryIdentityKey,
+  sameRepositoryRoot,
 } from '../shared/repository-identity';
 import { mechanismTitle, mechanismTooltip } from '../tree/tree-items';
 import { type EntryNode } from '../tree/tree-model';
@@ -124,24 +125,54 @@ const entryFor = (
   return node?.snapshot.entries.find((item) => targetKey(item.entry.target) === key);
 };
 
-const resolveEntry = async (
+type UnmatchedEntryTarget = {
+  readonly context: RepositoryContext;
+  readonly target: FilterTarget;
+};
+
+type EntryResolutionBatch = {
+  readonly references: readonly EntryReference[];
+  readonly rejected: readonly RejectedTarget[];
+  readonly unmatched: readonly UnmatchedEntryTarget[];
+};
+
+const resolveEntryBatch = async (
   deps: CommandDeps,
   args: readonly unknown[],
-): Promise<EntryReference[]> => {
+): Promise<EntryResolutionBatch> => {
   const direct = args.filter(isEntryNode);
   if (direct.length > 0) {
-    return direct.map((node: EntryNode) => ({ context: node.context, inspected: node.inspected }));
+    return {
+      references: direct.map((node: EntryNode) => ({
+        context: node.context,
+        inspected: node.inspected,
+      })),
+      rejected: [],
+      unmatched: [],
+    };
   }
 
   const resolution = await resolveArguments(deps, args);
   await ensureRepositoriesLoaded(deps);
+  const references: EntryReference[] = [];
+  const unmatched: UnmatchedEntryTarget[] = [];
 
-  return resolution.targets.flatMap((item): EntryReference[] => {
+  for (const item of resolution.targets) {
     const inspected = entryFor(deps, item.context, item.target);
+    if (inspected === undefined) {
+      unmatched.push({ context: item.context, target: item.target });
+    } else {
+      references.push({ context: item.context, inspected });
+    }
+  }
 
-    return inspected === undefined ? [] : [ { context: item.context, inspected } ];
-  });
+  return { references, rejected: resolution.rejected, unmatched };
 };
+
+const resolveEntry = async (
+  deps: CommandDeps,
+  args: readonly unknown[],
+): Promise<EntryReference[]> => [ ...(await resolveEntryBatch(deps, args)).references ];
 
 const reportAddBatch = async (
   deps: CommandDeps,
@@ -459,6 +490,54 @@ const hideTargets = async (deps: CommandDeps, args: readonly unknown[]): Promise
   });
 };
 
+const validateTypedOwnership = async (
+  deps: CommandDeps,
+  pickedContext: RepositoryContext,
+  target: HideTarget,
+): Promise<undefined | { readonly context: RepositoryContext; readonly target: FilterTarget }> => {
+  const caseInsensitive = deps.caseInsensitive ?? CASE_INSENSITIVE;
+  const absPath = absolutePathOf(pickedContext, target.path);
+  const resolution = await resolveArguments(deps, [ vscode.Uri.file(absPath) ]);
+  reportRejected(resolution.rejected);
+  if (resolution.rejected.length > 0) {
+    return undefined;
+  }
+
+  const [ resolved ] = resolution.targets;
+  if (resolved === undefined) {
+    reportFailure(vscode.l10n.t('Invalid path.'));
+
+    return undefined;
+  }
+  if (!sameRepositoryRoot(resolved.context.root, pickedContext.root, caseInsensitive)) {
+    const names = repositoryDisplayNames(
+      [ pickedContext.root, resolved.context.root ],
+      caseInsensitive,
+    );
+    const pickedName =
+      names.get(repositoryIdentityKey(pickedContext.root, caseInsensitive))
+      ?? pathBasename(pickedContext.root);
+    const actualName =
+      names.get(repositoryIdentityKey(resolved.context.root, caseInsensitive))
+      ?? pathBasename(resolved.context.root);
+    reportFailure(
+      vscode.l10n.t(
+        '"{0}" belongs to another repository ({1}), not {2}.',
+        targetLabel(target),
+        actualName,
+        pickedName,
+      ),
+    );
+
+    return undefined;
+  }
+
+  return {
+    context: resolved.context,
+    target: target.kind === 'directory' ? target : resolved.target,
+  };
+};
+
 const hideTypedPath = async (deps: CommandDeps): Promise<void> => {
   const context = await pickRepository(deps, vscode.l10n.t('Choose the repository'));
   if (context === undefined) {
@@ -477,15 +556,22 @@ const hideTypedPath = async (deps: CommandDeps): Promise<void> => {
   if (relative === undefined) {
     return;
   }
-  const target = parseTypedTarget(relative);
-  if (target === undefined) {
+  const parsed = parseTypedTarget(relative);
+  const hideTarget = parsed === undefined ? undefined : asHideTarget(parsed);
+  if (hideTarget === undefined) {
     reportFailure(vscode.l10n.t('Invalid path.'));
 
     return;
   }
-  const qualifier = createQualifier(deps, [ context.root ]);
-  const label = qualifier.format(context.root, targetLabel(target));
-  await reportHideResults(deps, [ await hideOne(deps, context, target, label) ], {
+
+  const verified = await validateTypedOwnership(deps, context, hideTarget);
+  if (verified === undefined) {
+    return;
+  }
+
+  const qualifier = createQualifier(deps, [ verified.context.root ]);
+  const label = qualifier.format(verified.context.root, targetLabel(verified.target));
+  await reportHideResults(deps, [ await hideOne(deps, verified.context, verified.target, label) ], {
     qualifySummary: qualifier.isMultiRepo,
     hasRejections: false,
   });
@@ -874,19 +960,28 @@ const resumeWithConfirmation = async (
 };
 
 export const toggleItem = async (deps: CommandDeps, args: readonly unknown[]): Promise<void> => {
-  const references = await resolveEntry(deps, args);
-  if (references.length === 0) {
-    reportFailure(vscode.l10n.t('The selected item is not hidden by GitVeil.'));
+  const batch = await resolveEntryBatch(deps, args);
+  reportRejected(batch.rejected);
+
+  const qualifier = createQualifier(deps, [
+    ...batch.references.map((reference) => reference.context.root),
+    ...batch.unmatched.map((item) => item.context.root),
+  ]);
+  for (const item of batch.unmatched) {
+    const label = qualifier.format(item.context.root, targetLabel(item.target));
+    reportFailure(vscode.l10n.t('"{0}" is not hidden by GitVeil.', label));
+  }
+
+  if (batch.references.length === 0) {
+    if (batch.rejected.length === 0 && batch.unmatched.length === 0) {
+      reportFailure(vscode.l10n.t('The selected item is not hidden by GitVeil.'));
+    }
 
     return;
   }
-  const qualifier = createQualifier(
-    deps,
-    references.map((reference) => reference.context.root),
-  );
   const mutatedRoots: string[] = [];
 
-  for (const reference of references) {
+  for (const reference of batch.references) {
     const label = qualifier.format(
       reference.context.root,
       targetLabel(reference.inspected.entry.target),

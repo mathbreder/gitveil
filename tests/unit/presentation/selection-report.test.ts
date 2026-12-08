@@ -14,7 +14,7 @@ import { type GitVeilServices } from '../../../src/composition/container';
 import { createFileTarget } from '../../../src/domain/filter-target';
 import { err, ok } from '../../../src/domain/result';
 import { type CommandDeps } from '../../../src/presentation/commands/command-context';
-import { hideFiles, revealFile } from '../../../src/presentation/commands/filter-commands';
+import { hideFiles, revealFile, toggleItem } from '../../../src/presentation/commands/filter-commands';
 import { type NativeGitRefresher } from '../../../src/presentation/shared/native-git-refresh';
 import { type RepositoryInventory } from '../../../src/presentation/shared/repository-manager';
 import { type GitVeilSettings } from '../../../src/presentation/shared/settings';
@@ -57,6 +57,11 @@ const createScenario = (options: {
     readonly context: RepositoryContext;
     readonly entryId: string;
   }) => ReturnType<RemoveFilterUseCase['execute']>;
+  readonly toggleBehavior?: (
+    context: RepositoryContext,
+    entryId: string,
+    suspended: boolean,
+  ) => Promise<ReturnType<typeof ok>>;
 }) => {
   const infoMessages: string[] = [];
   const errorMessages: string[] = [];
@@ -94,9 +99,9 @@ const createScenario = (options: {
   const inspection = {
     resolveRepository: (probe: string) => {
       const normalized = probe.replace(/\\/g, '/').replace(/\/+$/, '');
-      const owner = options.repos.find(
-        (repo) => normalized === repo.root || normalized.startsWith(`${repo.root}/`),
-      );
+      const owner = [ ...options.repos ]
+        .sort((left, right) => right.root.length - left.root.length)
+        .find((repo) => normalized === repo.root || normalized.startsWith(`${repo.root}/`));
       if (owner === undefined) {
         return Promise.resolve(err({ code: 'not-a-repository' as const, message: probe }));
       }
@@ -175,6 +180,11 @@ const createScenario = (options: {
         options.removeBehavior
         ?? ((req: { readonly context: RepositoryContext; readonly entryId: string }) =>
           Promise.resolve(ok(req))),
+    },
+    setEntrySuspended: {
+      execute:
+        options.toggleBehavior
+        ?? (() => Promise.resolve(ok({ kind: 'changed' as const }))),
     },
   } as unknown as GitVeilServices;
 
@@ -322,6 +332,108 @@ describe('multi-repository partial selection reporting', () => {
     expect(scenario.errorMessages).toEqual([
       '"/outside/config.json" is outside the current workspace.',
       '"repo-b: config.json" is not hidden by GitVeil.',
+    ]);
+
+    scenario.cleanup();
+  });
+
+  it('rejects typed relative path that crosses into a nested repository without mutating either repo', async () => {
+    const parent = loc('/ws/parent');
+    const nested = loc('/ws/parent/nested');
+    const mutated: string[] = [];
+
+    const scenario = createScenario({
+      repos: [ parent, nested ],
+      workspaceFolders: [ parent.root ],
+      hideBehavior: (context, target) => {
+        mutated.push(`${context.root}:${target.path}`);
+
+        return Promise.resolve({ kind: 'hidden', mechanism: 'exclude' });
+      },
+    });
+
+    const quickPickSpy = vi
+      .spyOn(vscode.window, 'showQuickPick')
+      .mockResolvedValueOnce({ label: 'type', id: 'type' } as never)
+      .mockResolvedValueOnce({ label: 'parent', context: parent } as never);
+    const inputSpy = vi
+      .spyOn(vscode.window, 'showInputBox')
+      .mockResolvedValueOnce('nested/local.env');
+
+    await hideFiles(scenario.deps, []);
+
+    expect(mutated).toEqual([]);
+    const expected = '"nested/local.env" belongs to another repository (nested), not parent.';
+    expect(scenario.errorMessages).toEqual([ expected ]);
+    expect(scenario.refreshedRootsCalls).toEqual([]);
+
+    quickPickSpy.mockRestore();
+    inputSpy.mockRestore();
+    scenario.cleanup();
+  });
+
+  it('preserves directory intent for typed folder paths owned by the selected repository', async () => {
+    const repo = loc('/ws/app');
+    const mutated: Array<{ readonly root: string; readonly target: HideTarget }> = [];
+
+    const scenario = createScenario({
+      repos: [ repo ],
+      workspaceFolders: [ repo.root ],
+      hideBehavior: (context, target) => {
+        mutated.push({ root: context.root, target });
+
+        return Promise.resolve({ kind: 'hidden', mechanism: 'exclude' });
+      },
+    });
+
+    const quickPickSpy = vi
+      .spyOn(vscode.window, 'showQuickPick')
+      .mockResolvedValueOnce({ label: 'type', id: 'type' } as never);
+    const inputSpy = vi.spyOn(vscode.window, 'showInputBox').mockResolvedValueOnce('logs/');
+
+    await hideFiles(scenario.deps, []);
+
+    const expectedDir = { root: repo.root, target: { kind: 'directory', path: 'logs' } };
+    expect(mutated).toEqual([ expectedDir ]);
+    expect(scenario.errorMessages).toEqual([]);
+
+    quickPickSpy.mockRestore();
+    inputSpy.mockRestore();
+    scenario.cleanup();
+  });
+
+  it('reports rejected and unmatched targets in mixed toggleItem batches while toggling valid entries', async () => {
+    const repoA = loc('/ws/repo-a');
+    const repoB = loc('/ws/repo-b');
+    const toggled: string[] = [];
+
+    const scenario = createScenario({
+      repos: [ repoA, repoB ],
+      workspaceFolders: [ repoA.root, repoB.root ],
+      entriesByRoot: new Map([
+        [ repoA.root, [ 'config.json' ] ],
+        [ repoB.root, [] ],
+      ]),
+      toggleBehavior: (context, entryId, suspended) => {
+        toggled.push(`${context.root}:${entryId}:${String(suspended)}`);
+
+        return Promise.resolve(ok({ kind: 'changed' }));
+      },
+    });
+
+    await toggleItem(scenario.deps, [
+      [
+        { fsPath: '/ws/repo-a/config.json' },
+        { fsPath: '/ws/repo-b/unmanaged.json' },
+        { fsPath: '/outside/secret.json' },
+      ],
+    ]);
+
+    expect(toggled).toEqual([ '/ws/repo-a:entry-0:true' ]);
+    expect(scenario.refreshedRootsCalls).toEqual([ [ repoA.root ] ]);
+    expect(scenario.errorMessages).toEqual([
+      '"/outside/secret.json" is outside the current workspace.',
+      '"repo-b: unmanaged.json" is not hidden by GitVeil.',
     ]);
 
     scenario.cleanup();
