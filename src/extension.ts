@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 
-import { createServices } from './composition/container';
+import { createServices, type GitVeilServices } from './composition/container';
 import { type CommandDeps } from './presentation/commands/command-context';
 import { offerProtectedSwitch } from './presentation/commands/failed-switch';
 import { registerFilterCommands } from './presentation/commands/filter-commands';
@@ -13,14 +13,26 @@ import { registerRepositoryCommands } from './presentation/commands/repository-c
 import { watchFailedCheckouts } from './presentation/shared/built-in-git';
 import { errorText } from './presentation/shared/errors';
 import { publishMenuContext } from './presentation/shared/hidden-paths-context';
-import { candidateFolderPaths } from './presentation/shared/repository-discovery';
+import { createNativeGitRefresher } from './presentation/shared/native-git-refresh';
+import { repositoryIdentityKey } from './presentation/shared/repository-identity';
+import {
+  createWorkspaceRepositoryManager,
+  type RepositoryManager,
+} from './presentation/shared/repository-manager';
 import { readSettings } from './presentation/shared/settings';
 import { OpenEditorsSnapshot } from './presentation/shared/unsaved-editors';
 import { FiltersTreeProvider } from './presentation/tree/filters-tree-provider';
 import { HIDDEN_FILES_VIEW_ID, hiddenFilesDescription } from './presentation/tree/tree-items';
-import { type RepositoryNode } from './presentation/tree/tree-model';
+import { type RepositoryNode, type TreeNode } from './presentation/tree/tree-model';
 
 const REFRESH_DEBOUNCE_MS = 800;
+
+export type GitVeilExtensionApi = {
+  readonly getRepositories: () => readonly RepositoryNode[];
+  readonly getTreeSnapshot: () => readonly TreeNode[];
+  readonly refresh: () => Promise<void>;
+  readonly waitForIdle: () => Promise<void>;
+};
 
 const offerRecoveryFor = async (deps: CommandDeps, node: RepositoryNode): Promise<void> => {
   try {
@@ -46,33 +58,42 @@ const offerRecoveryFor = async (deps: CommandDeps, node: RepositoryNode): Promis
   }
 };
 
-const offerPendingRecoveries = async (deps: CommandDeps): Promise<void> => {
+const offerPendingRecoveries = async (
+  deps: CommandDeps,
+  checkedKeys: Set<string>,
+): Promise<void> => {
   for (const node of deps.tree.repositoryNodes()) {
+    const key = repositoryIdentityKey(node.context.root);
+    if (checkedKeys.has(key)) {
+      continue;
+    }
+    checkedKeys.add(key);
     await offerRecoveryFor(deps, node);
   }
 };
 
-export const activate = (context: vscode.ExtensionContext): void => {
-  const output = vscode.window.createOutputChannel('GitVeil');
-  context.subscriptions.push(output);
-  const log = (message: string): void => {
-    output.appendLine(`[${new Date().toLocaleTimeString()}] ${message}`);
-  };
-  log('GitVeil activated.');
-  const services = createServices({ editor: new OpenEditorsSnapshot() });
-  const tree = new FiltersTreeProvider({
+const createTreeProvider = (
+  services: GitVeilServices,
+  repositoryManager: RepositoryManager,
+  log: (message: string) => void,
+): FiltersTreeProvider =>
+  new FiltersTreeProvider({
     inspection: services.inspection,
     inspect: services.inspect,
     reapplyDivergent: services.reapplyDivergent,
     publishContext: async (nodes) => {
       try {
-        await publishMenuContext(services.inspection, nodes);
+        await publishMenuContext(services.inspection, nodes, {
+          onError: (root, error) =>
+            log(`Could not publish menu context for ${root}: ${errorText(error)}`),
+        });
       } catch (error) {
         log(`Could not publish menu context: ${errorText(error)}`);
       }
     },
     settings: readSettings,
-    candidates: candidateFolderPaths,
+    discover: () => repositoryManager.discover(),
+    onRefreshError: (error) => log(`Refresh failed: ${errorText(error)}`),
     noRepositoriesText: () => vscode.l10n.t('No Git repository was found in this workspace.'),
     disabledText: () => vscode.l10n.t('GitVeil is disabled (setting gitveil.enabled).'),
     noItemsText: () => vscode.l10n.t('No items in this mechanism.'),
@@ -84,14 +105,78 @@ export const activate = (context: vscode.ExtensionContext): void => {
       ),
     readFailedText: (root, detail) => vscode.l10n.t('Could not read {0}: {1}', root, detail),
   });
+
+const registerLifecycleWatchers = (
+  context: vscode.ExtensionContext,
+  repositoryManager: RepositoryManager,
+  runRefreshAndRecovery: () => Promise<void>,
+): void => {
+  const watcher = vscode.workspace.createFileSystemWatcher(
+    '**/{.git/index,.git/info/exclude,.gitignore}',
+  );
+  let debounce: ReturnType<typeof setTimeout> | undefined;
+  const scheduleRefresh = (): void => {
+    if (!readSettings().autoRefresh) {
+      return;
+    }
+    if (debounce !== undefined) {
+      clearTimeout(debounce);
+    }
+    debounce = setTimeout(() => void runRefreshAndRecovery(), REFRESH_DEBOUNCE_MS);
+  };
+  watcher.onDidChange(scheduleRefresh);
+  watcher.onDidCreate(scheduleRefresh);
+  watcher.onDidDelete(scheduleRefresh);
+
+  context.subscriptions.push(
+    repositoryManager.onDidChangeRepositories(() => {
+      void runRefreshAndRecovery();
+    }),
+    vscode.window.onDidChangeWindowState((state) => {
+      if (state.focused && readSettings().autoRefresh) {
+        void runRefreshAndRecovery();
+      }
+    }),
+    watcher,
+    {
+      dispose: () => debounce !== undefined && clearTimeout(debounce),
+    },
+  );
+};
+
+export const activate = (context: vscode.ExtensionContext): GitVeilExtensionApi => {
+  const output = vscode.window.createOutputChannel('GitVeil');
+  context.subscriptions.push(output);
+  const log = (message: string): void => {
+    output.appendLine(`[${new Date().toLocaleTimeString()}] ${message}`);
+  };
+  log('GitVeil activated.');
+  const services = createServices({ editor: new OpenEditorsSnapshot() });
+  const repositoryManager = createWorkspaceRepositoryManager(services.inspection, log);
+  const tree = createTreeProvider(services, repositoryManager, log);
   const hiddenFilesView = vscode.window.createTreeView(HIDDEN_FILES_VIEW_ID, {
     treeDataProvider: tree.viewProvider(),
     showCollapseAll: true,
   });
   hiddenFilesView.message = hiddenFilesDescription();
-  context.subscriptions.push(hiddenFilesView);
+  context.subscriptions.push(repositoryManager, tree, hiddenFilesView);
 
-  const deps: CommandDeps = { services, tree, settings: readSettings, log };
+  const nativeRefresh = createNativeGitRefresher({
+    getRepositories: () => repositoryManager.nativeRepositories(),
+    executeFallback: async () => {
+      await vscode.commands.executeCommand('git.refresh');
+    },
+    log,
+  });
+
+  const deps: CommandDeps = {
+    services,
+    tree,
+    repositories: repositoryManager,
+    nativeRefresh,
+    settings: readSettings,
+    log,
+  };
   registerRepositoryCommands(context, deps);
   registerFilterCommands(context, deps);
   registerProtectedCommands(context, deps);
@@ -103,32 +188,24 @@ export const activate = (context: vscode.ExtensionContext): void => {
     .then((disposables) => context.subscriptions.push(...disposables))
     .catch((error: unknown) => log(`Could not watch Git checkouts: ${errorText(error)}`));
 
-  context.subscriptions.push(
-    vscode.window.onDidChangeWindowState((state) => {
-      if (state.focused && readSettings().autoRefresh) {
-        void tree.refresh();
-      }
-    }),
-  );
-
-  const watcher = vscode.workspace.createFileSystemWatcher('**/{.git/index,.git/info/exclude,.gitignore}');
-  let debounce: ReturnType<typeof setTimeout> | undefined;
-  const scheduleRefresh = (): void => {
-    if (!readSettings().autoRefresh) {
-      return;
-    }
-    if (debounce !== undefined) {
-      clearTimeout(debounce);
-    }
-    debounce = setTimeout(() => void tree.refresh(), REFRESH_DEBOUNCE_MS);
+  const checkedRecoveryKeys = new Set<string>();
+  const runRefreshAndRecovery = async (): Promise<void> => {
+    await tree.refresh();
+    await offerPendingRecoveries(deps, checkedRecoveryKeys);
   };
-  watcher.onDidChange(scheduleRefresh);
-  watcher.onDidCreate(scheduleRefresh);
-  context.subscriptions.push(watcher, {
-    dispose: () => debounce !== undefined && clearTimeout(debounce),
-  });
+  registerLifecycleWatchers(context, repositoryManager, runRefreshAndRecovery);
 
-  void tree.refresh().then(() => offerPendingRecoveries(deps));
+  void repositoryManager
+    .start()
+    .catch((error: unknown) => log(`Repository lifecycle listener error: ${errorText(error)}`))
+    .then(runRefreshAndRecovery);
+
+  return {
+    getRepositories: () => tree.repositoryNodes(),
+    getTreeSnapshot: () => tree.rootChildren(),
+    refresh: () => tree.refresh(),
+    waitForIdle: () => tree.waitForIdle(),
+  };
 };
 
 export const deactivate = (): void => undefined;
