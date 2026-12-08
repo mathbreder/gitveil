@@ -143,5 +143,14 @@
   "The stash application was reverted. The stash {0} is kept and the recovery is still pending.": "A aplicação do stash foi revertida. O stash {0} foi mantido e a recuperação continua pendente.",
   "Whole folder hidden by GitVeil": "Pasta inteira oculta pela GitVeil",
   "Could not read the folder: {0}": "Não foi possível ler a pasta: {0}",
-  "\"{0}\" is not hidden by a folder that GitVeil manages.": "\"{0}\" não está oculto por uma pasta gerenciada pela GitVeil."
+  "\"{0}\" is not hidden by a folder that GitVeil manages.": "\"{0}\" não está oculto por uma pasta gerenciada pela GitVeil.",
+  "\"{0}\" is outside the current workspace.": "\"{0}\" está fora do workspace atual.",
+  "\"{0}\" is outside any Git repository in this workspace.": "\"{0}\" está fora de qualquer repositório Git neste workspace.",
+  "\"{0}\" belongs to a repository that was removed from the workspace.": "\"{0}\" pertence a um repositório que foi removido do workspace.",
+  "\"{0}\" could not be matched unambiguously to a single Git repository.": "\"{0}\" não pôde ser associado de forma inequívoca a um único repositório Git.",
+  "\"{0}\" is not a valid GitVeil target.": "\"{0}\" não é um alvo válido para o GitVeil.",
+  "{0} item(s) registered in {1}: {2}.": "{0} item(s) cadastrado(s) em {1}: {2}.",
+  "{0} item(s) hidden ({1}). Files were not changed.": "{0} item(s) oculto(s) ({1}). Nenhum arquivo foi alterado.",
+  "{0} item(s) revealed ({1}). Files were not changed.": "{0} item(s) revelado(s) ({1}). Nenhum arquivo foi alterado.",
+  "\"{0}\" is not hidden by GitVeil.": "\"{0}\" não está oculto pela GitVeil."
 }
